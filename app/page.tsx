@@ -39,7 +39,7 @@ export default async function HomePage({
   const currentMeta = CATEGORIES.find((c) => c.id === activeCategory)!;
   const ranking = getRanking(activeCategory);
   const recentEvents = getRecentEvents(8);
-  const allPlayers = getAllPlayers();
+  const allPlayers = await getAllPlayers();
 
   const knownPlayers = Array.from(
     new Set([
