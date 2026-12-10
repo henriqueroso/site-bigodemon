@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #050a12;
+  --foreground: #e6f1f8;
 }
 
 @theme inline {
@@ -10,19 +10,37 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --font-pixel: var(--font-silkscreen), var(--font-geist-mono), monospace;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+.font-pixel {
+  font-family: var(--font-silkscreen), var(--font-geist-mono), monospace;
+}
+
+/* Moldura inspirada em terminal / Pokédex voxel */
+.dex-frame {
+  background: linear-gradient(180deg, rgba(11, 31, 48, 0.92) 0%, rgba(6, 15, 26, 0.96) 100%);
+  border: 2px solid rgba(56, 189, 248, 0.28);
+  box-shadow:
+    inset 0 0 0 1px rgba(14, 165, 233, 0.14),
+    0 14px 34px -12px rgba(0, 0, 0, 0.75);
+}
+
+.dex-card {
+  background: rgba(7, 19, 32, 0.85);
+  border: 1.5px solid rgba(56, 189, 248, 0.2);
+  box-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.08);
+}
+
+.dex-card:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(11, 29, 48, 0.95);
 }
 
 @keyframes shimmer {
@@ -33,9 +51,9 @@ body {
 .shiny-badge {
   background: linear-gradient(
     90deg,
-    rgba(245, 158, 11, 0.15) 0%,
-    rgba(253, 224, 71, 0.45) 50%,
-    rgba(245, 158, 11, 0.15) 100%
+    rgba(245, 158, 11, 0.18) 0%,
+    rgba(253, 224, 71, 0.5) 50%,
+    rgba(245, 158, 11, 0.18) 100%
   );
   background-size: 200% 100%;
   animation: shimmer 2.5s infinite linear;
