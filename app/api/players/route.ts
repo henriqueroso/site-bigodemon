@@ -6,13 +6,22 @@ import {
 } from '@/lib/store';
 
 export async function GET() {
-  return NextResponse.json({ players: getAllPlayers() });
+  try {
+    const players = await getAllPlayers();
+    return NextResponse.json({ players });
+  } catch (err) {
+    console.error('Erro ao buscar players:', err);
+    return NextResponse.json(
+      { error: 'Erro ao carregar players do banco de dados.' },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const result = registerPlayerInStore({
+    const result = await registerPlayerInStore({
       username: typeof body.username === 'string' ? body.username : '',
       minecraftUuid:
         typeof body.minecraftUuid === 'string' ? body.minecraftUuid : undefined,
@@ -26,22 +35,31 @@ export async function POST(request: Request) {
       player: result.player,
       players: result.players,
     });
-  } catch {
+  } catch (err) {
+    console.error('Erro ao cadastrar player:', err);
     return NextResponse.json(
       { error: 'Erro ao processar cadastro do player.' },
-      { status: 400 }
+      { status: 500 }
     );
   }
 }
 
 export async function DELETE(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const uuid = searchParams.get('uuid');
+  try {
+    const { searchParams } = new URL(request.url);
+    const uuid = searchParams.get('uuid');
 
-  if (!uuid) {
-    return NextResponse.json({ error: 'UUID não informado.' }, { status: 400 });
+    if (!uuid) {
+      return NextResponse.json({ error: 'UUID não informado.' }, { status: 400 });
+    }
+
+    const players = await removePlayerFromStore(uuid);
+    return NextResponse.json({ players });
+  } catch (err) {
+    console.error('Erro ao remover player:', err);
+    return NextResponse.json(
+      { error: 'Erro ao remover player do banco de dados.' },
+      { status: 500 }
+    );
   }
-
-  const players = removePlayerFromStore(uuid);
-  return NextResponse.json({ players });
 }

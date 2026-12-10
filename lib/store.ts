@@ -1,3 +1,5 @@
+import { getSupabaseServerClient } from '@/lib/supabase';
+
 export type CategoryId =
   | 'capture'
   | 'shiny_capture'
@@ -58,25 +60,11 @@ interface MemoryDB {
 const globalForStore = globalThis as unknown as { cobblemonStore?: MemoryDB };
 
 function createInitialStore(): MemoryDB {
-  const store: MemoryDB = {
+  return {
     players: new Map(),
     events: [],
     processedIds: new Set(),
   };
-
-  const seedEvents: StatEvent[] = [];
-
-  for (const ev of seedEvents) {
-    store.players.set(ev.player_uuid, {
-      minecraft_uuid: ev.player_uuid,
-      username: ev.username,
-      createdAt: ev.occurred_at,
-    });
-    store.events.push(ev);
-    store.processedIds.add(ev.event_id);
-  }
-
-  return store;
 }
 
 const db = globalForStore.cobblemonStore ?? createInitialStore();
@@ -92,53 +80,122 @@ function generatePlayerUuid(username: string): string {
   return `${slug || 'player'}-uuid-${rand}`;
 }
 
-export function getAllPlayers(): RegisteredPlayer[] {
-  return Array.from(db.players.values()).sort((a, b) =>
-    a.username.localeCompare(b.username, 'pt-BR', { sensitivity: 'base' })
-  );
+export async function getAllPlayers(): Promise<RegisteredPlayer[]> {
+  const supabase = getSupabaseServerClient();
+  const { data, error } = await supabase
+    .from('players')
+    .select('minecraft_uuid, username, created_at')
+    .order('username', { ascending: true });
+
+  if (error) {
+    throw new Error(`Erro ao buscar players no Supabase: ${error.message}`);
+  }
+
+  const players: RegisteredPlayer[] = (data ?? []).map((row) => ({
+    minecraft_uuid: row.minecraft_uuid,
+    username: row.username,
+    createdAt: row.created_at,
+  }));
+
+  db.players.clear();
+  for (const p of players) {
+    db.players.set(p.minecraft_uuid, p);
+  }
+
+  return players;
 }
 
-export function registerPlayerInStore(params: {
+export async function registerPlayerInStore(params: {
   username: string;
   minecraftUuid?: string;
-}):
+}): Promise<
   | { ok: true; player: RegisteredPlayer; players: RegisteredPlayer[] }
-  | { ok: false; error: string } {
+  | { ok: false; error: string }
+> {
   const cleanUsername = params.username.trim();
   if (!cleanUsername) {
     return { ok: false, error: 'Digite o nick do jogador no Minecraft.' };
   }
 
   const cleanUuid = params.minecraftUuid?.trim() || generatePlayerUuid(cleanUsername);
+  const supabase = getSupabaseServerClient();
 
-  for (const existing of db.players.values()) {
-    if (
-      existing.username.toLowerCase() === cleanUsername.toLowerCase() ||
-      existing.minecraft_uuid.toLowerCase() === cleanUuid.toLowerCase()
-    ) {
-      return {
-        ok: false,
-        error: `O jogador "${existing.username}" já está cadastrado.`,
-      };
-    }
+  const { data: existingByNick, error: nickErr } = await supabase
+    .from('players')
+    .select('minecraft_uuid, username')
+    .ilike('username', cleanUsername)
+    .maybeSingle();
+
+  if (nickErr) {
+    throw new Error(`Erro ao verificar nick no Supabase: ${nickErr.message}`);
+  }
+
+  if (existingByNick) {
+    return {
+      ok: false,
+      error: `O jogador "${existingByNick.username}" já está cadastrado.`,
+    };
+  }
+
+  const { data: existingByUuid, error: uuidErr } = await supabase
+    .from('players')
+    .select('minecraft_uuid, username')
+    .eq('minecraft_uuid', cleanUuid)
+    .maybeSingle();
+
+  if (uuidErr) {
+    throw new Error(`Erro ao verificar UUID no Supabase: ${uuidErr.message}`);
+  }
+
+  if (existingByUuid) {
+    return {
+      ok: false,
+      error: `O UUID "${cleanUuid}" já está em uso por "${existingByUuid.username}".`,
+    };
+  }
+
+  const { data: inserted, error: insertErr } = await supabase
+    .from('players')
+    .insert({
+      minecraft_uuid: cleanUuid,
+      username: cleanUsername,
+    })
+    .select('minecraft_uuid, username, created_at')
+    .single();
+
+  if (insertErr) {
+    throw new Error(`Erro ao cadastrar player no Supabase: ${insertErr.message}`);
   }
 
   const newPlayer: RegisteredPlayer = {
-    minecraft_uuid: cleanUuid,
-    username: cleanUsername,
-    createdAt: new Date().toISOString(),
+    minecraft_uuid: inserted.minecraft_uuid,
+    username: inserted.username,
+    createdAt: inserted.created_at,
   };
 
   db.players.set(newPlayer.minecraft_uuid, newPlayer);
+  const players = await getAllPlayers();
 
   return {
     ok: true,
     player: newPlayer,
-    players: getAllPlayers(),
+    players,
   };
 }
 
-export function removePlayerFromStore(minecraftUuid: string): RegisteredPlayer[] {
+export async function removePlayerFromStore(
+  minecraftUuid: string
+): Promise<RegisteredPlayer[]> {
+  const supabase = getSupabaseServerClient();
+  const { error } = await supabase
+    .from('players')
+    .delete()
+    .eq('minecraft_uuid', minecraftUuid);
+
+  if (error) {
+    throw new Error(`Erro ao remover player no Supabase: ${error.message}`);
+  }
+
   db.players.delete(minecraftUuid);
   return getAllPlayers();
 }
