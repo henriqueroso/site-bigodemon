@@ -26,6 +26,12 @@ export const CATEGORIES: CategoryMeta[] = [
   { id: 'raid_den_win', label: 'Raid Dens', unit: 'vitórias', icon: '🏟️' },
 ];
 
+export interface RegisteredPlayer {
+  minecraft_uuid: string;
+  username: string;
+  createdAt?: string;
+}
+
 export interface StatEvent {
   event_id: string;
   player_uuid: string;
@@ -44,7 +50,7 @@ export interface StatEvent {
 }
 
 interface MemoryDB {
-  players: Map<string, { minecraft_uuid: string; username: string }>;
+  players: Map<string, RegisteredPlayer>;
   events: StatEvent[];
   processedIds: Set<string>;
 }
@@ -242,6 +248,7 @@ function createInitialStore(): MemoryDB {
     store.players.set(ev.player_uuid, {
       minecraft_uuid: ev.player_uuid,
       username: ev.username,
+      createdAt: ev.occurred_at,
     });
     store.events.push(ev);
     store.processedIds.add(ev.event_id);
@@ -253,6 +260,67 @@ function createInitialStore(): MemoryDB {
 const db = globalForStore.cobblemonStore ?? createInitialStore();
 if (process.env.NODE_ENV !== 'production') globalForStore.cobblemonStore = db;
 
+function generatePlayerUuid(username: string): string {
+  const slug = username
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '')
+    .slice(0, 16);
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${slug || 'player'}-uuid-${rand}`;
+}
+
+export function getAllPlayers(): RegisteredPlayer[] {
+  return Array.from(db.players.values()).sort((a, b) =>
+    a.username.localeCompare(b.username, 'pt-BR', { sensitivity: 'base' })
+  );
+}
+
+export function registerPlayerInStore(params: {
+  username: string;
+  minecraftUuid?: string;
+}):
+  | { ok: true; player: RegisteredPlayer; players: RegisteredPlayer[] }
+  | { ok: false; error: string } {
+  const cleanUsername = params.username.trim();
+  if (!cleanUsername) {
+    return { ok: false, error: 'Digite o nick do jogador no Minecraft.' };
+  }
+
+  const cleanUuid = params.minecraftUuid?.trim() || generatePlayerUuid(cleanUsername);
+
+  for (const existing of db.players.values()) {
+    if (
+      existing.username.toLowerCase() === cleanUsername.toLowerCase() ||
+      existing.minecraft_uuid.toLowerCase() === cleanUuid.toLowerCase()
+    ) {
+      return {
+        ok: false,
+        error: `O jogador "${existing.username}" já está cadastrado.`,
+      };
+    }
+  }
+
+  const newPlayer: RegisteredPlayer = {
+    minecraft_uuid: cleanUuid,
+    username: cleanUsername,
+    createdAt: new Date().toISOString(),
+  };
+
+  db.players.set(newPlayer.minecraft_uuid, newPlayer);
+
+  return {
+    ok: true,
+    player: newPlayer,
+    players: getAllPlayers(),
+  };
+}
+
+export function removePlayerFromStore(minecraftUuid: string): RegisteredPlayer[] {
+  db.players.delete(minecraftUuid);
+  return getAllPlayers();
+}
+
 export function recordEvent(event: StatEvent) {
   if (db.processedIds.has(event.event_id)) {
     return { duplicated: true };
@@ -261,6 +329,7 @@ export function recordEvent(event: StatEvent) {
   db.players.set(event.player_uuid, {
     minecraft_uuid: event.player_uuid,
     username: event.username,
+    createdAt: db.players.get(event.player_uuid)?.createdAt ?? event.occurred_at,
   });
 
   db.events.unshift(event);

@@ -1,9 +1,11 @@
 import Link from 'next/link';
 import { MonotypeDraft } from '@/components/MonotypeDraft';
 import { PlayerAvatar } from '@/components/PlayerAvatar';
+import { PlayerRegistry } from '@/components/PlayerRegistry';
 import {
   CATEGORIES,
   CategoryId,
+  getAllPlayers,
   getPokemonSpriteUrl,
   getRanking,
   getRecentEvents,
@@ -29,6 +31,7 @@ export default async function HomePage({
 }) {
   const params = await searchParams;
   const isDraftTab = params.tab === 'draft';
+  const isPlayersTab = params.tab === 'players';
   const activeCategory: CategoryId = CATEGORIES.some((c) => c.id === params.cat)
     ? (params.cat as CategoryId)
     : 'capture';
@@ -36,9 +39,11 @@ export default async function HomePage({
   const currentMeta = CATEGORIES.find((c) => c.id === activeCategory)!;
   const ranking = getRanking(activeCategory);
   const recentEvents = getRecentEvents(8);
+  const allPlayers = getAllPlayers();
 
   const knownPlayers = Array.from(
     new Set([
+      ...allPlayers.map((p) => p.username),
       ...getRanking('capture').map((r) => r.player.username),
       ...recentEvents.map((e) => e.username),
     ])
@@ -72,12 +77,23 @@ export default async function HomePage({
                 </span>
               </div>
               <p className="text-xs text-sky-200/65 hidden sm:block">
-                Terminal de Estatísticas, Feed &amp; Draft em Duplas
+                Terminal de Estatísticas, Players &amp; Draft em Duplas
               </p>
             </div>
           </Link>
 
           <div className="flex items-center gap-2.5">
+            <Link
+              href={isPlayersTab ? '/' : '/?tab=players'}
+              className={`font-pixel text-[11px] px-3.5 py-2 rounded-xl border transition ${
+                isPlayersTab
+                  ? 'bg-emerald-400 text-slate-950 border-emerald-200'
+                  : 'bg-emerald-500/15 text-emerald-300 border-emerald-400/40 hover:bg-emerald-500/25'
+              }`}
+            >
+              {isPlayersTab ? '← VOLTAR AO DEX' : '👤 PLAYERS'}
+            </Link>
+
             <Link
               href={isDraftTab ? '/' : '/?tab=draft'}
               className={`font-pixel text-[11px] px-3.5 py-2 rounded-xl border transition ${
@@ -89,7 +105,7 @@ export default async function HomePage({
               {isDraftTab ? '← VOLTAR AO DEX' : '📦 DUPLAS & CAIXAS'}
             </Link>
 
-            <div className="hidden md:inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 font-pixel text-[10px]">
+            <div className="hidden md:inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-sky-500/15 border border-sky-400/35 text-sky-300 font-pixel text-[10px]">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
               <span>SEASON 01</span>
             </div>
@@ -110,7 +126,8 @@ export default async function HomePage({
 
           <nav className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-1 gap-2">
             {CATEGORIES.map((cat) => {
-              const isActive = !isDraftTab && cat.id === activeCategory;
+              const isActive =
+                !isDraftTab && !isPlayersTab && cat.id === activeCategory;
               return (
                 <Link
                   key={cat.id}
@@ -128,7 +145,22 @@ export default async function HomePage({
             })}
           </nav>
 
-          <div className="pt-2 border-t border-sky-400/20">
+          <div className="pt-2 border-t border-sky-400/20 space-y-2">
+            <Link
+              href="/?tab=players"
+              className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl border text-xs font-bold transition ${
+                isPlayersTab
+                  ? 'bg-emerald-400 text-slate-950 border-emerald-200'
+                  : 'bg-emerald-500/15 text-emerald-300 border-emerald-400/40 hover:bg-emerald-500/25'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <span>👤</span>
+                <span>Cadastro de Players</span>
+              </span>
+              <span className="font-pixel text-[10px]">{allPlayers.length}</span>
+            </Link>
+
             <Link
               href="/?tab=draft"
               className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl border text-xs font-bold transition ${
@@ -148,7 +180,9 @@ export default async function HomePage({
 
         {/* ÁREA PRINCIPAL À DIREITA */}
         <div className="lg:col-span-9 space-y-6">
-          {isDraftTab ? (
+          {isPlayersTab ? (
+            <PlayerRegistry initialPlayers={allPlayers} />
+          ) : isDraftTab ? (
             <MonotypeDraft initialUsernames={knownPlayers} />
           ) : (
             <>
@@ -172,7 +206,6 @@ export default async function HomePage({
 
                 {champion ? (
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
-                    {/* Card Principal do Líder (#01) */}
                     <Link
                       href={`/player/${champion.player.minecraft_uuid}`}
                       className="md:col-span-7 rounded-2xl p-5 bg-gradient-to-br from-amber-500/20 via-[#091c2e] to-[#050e19] border-2 border-amber-400/70 hover:border-amber-300 transition flex items-center gap-4 group"
@@ -208,7 +241,6 @@ export default async function HomePage({
                       </div>
                     </Link>
 
-                    {/* Coluna Secundária (#02 e #03) */}
                     <div className="md:col-span-5 space-y-3">
                       {runnersUp.length === 0 ? (
                         <div className="dex-card rounded-xl p-4 text-xs text-sky-200/65">
@@ -250,7 +282,7 @@ export default async function HomePage({
                 )}
               </section>
 
-              {/* 2. Grade de Atividades Recentes em Cards Horizontais */}
+              {/* 2. Grade de Atividades Recentes */}
               <section className="dex-frame rounded-2xl p-5 sm:p-6">
                 <div className="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-sky-400/20">
                   <h3 className="font-pixel text-xs sm:text-sm font-bold text-white">
