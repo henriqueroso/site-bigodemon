@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { EventLine } from '@/components/EventLine';
 import { KANTO_BADGES, KantoBadge, matchBadge } from '@/components/KantoBadge';
 import { PlayerAvatar } from '@/components/PlayerAvatar';
+import { PlayerServerStatusBadge } from '@/components/PlayerServerStatusBadge';
 import { SkinModel3D } from '@/components/SkinModel3D';
 import { SiteShell } from '@/components/SiteShell';
 import {
@@ -137,7 +138,7 @@ export default async function PlayerProfilePage({
               <h1 className="px-title mt-2.5 mb-2 text-4xl sm:text-[44px] leading-[1.05] [overflow-wrap:anywhere]">
                 {me.username}
               </h1>
-              <div className="flex gap-1.5 flex-wrap">
+              <div className="flex gap-2 items-center flex-wrap">
                 {myType ? (
                   <TypeChip id={myType} />
                 ) : (
@@ -145,9 +146,7 @@ export default async function PlayerProfilePage({
                     SEM TIPO
                   </span>
                 )}
-                {me.premium === false && (
-                  <span className="font-pixel text-[11px] px-2 py-1 bg-[#1F4458] text-[#B8D3DD]">OFFLINE</span>
-                )}
+                <PlayerServerStatusBadge username={me.username} />
               </div>
             </div>
 
