@@ -77,7 +77,7 @@ export function PlayerServerStatusBadge({ username }: { username: string }) {
     return (
       <span className="inline-flex items-center gap-1.5 font-pixel text-[10px] uppercase px-2 py-0.5 bg-[#0E2A20] border border-[#2E6A45] text-[#9BE7A8]">
         <span className="live-dot inline-block w-2 h-2 bg-[#6BDB82]" />
-        ONLINE NO SERVER
+        ONLINE
       </span>
     );
   }
