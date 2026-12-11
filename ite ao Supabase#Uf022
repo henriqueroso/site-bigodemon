@@ -1,0 +1,11 @@
+warning: in the working copy of 'app/api/events/route.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'app/page.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'app/player/[uuid]/page.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'lib/store.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'lib/supabase.ts', LF will be replaced by CRLF the next time Git touches it
+ app/api/events/route.ts    |  75 [32m++[m[31m---------[m
+ app/page.tsx               |  13 [32m+[m[31m-[m
+ app/player/[uuid]/page.tsx |   8 [32m+[m[31m-[m
+ lib/store.ts               | 313 [32m+++++++++++++++++++++++++++++++[m[31m--------------[m
+ lib/supabase.ts            |  21 [32m++[m[31m-[m
+ 5 files changed, 257 insertions(+), 173 deletions(-)

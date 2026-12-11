@@ -74,7 +74,8 @@ select e.jogador_uuid,
   count(*) filter (where e.tipo = 'vitoria_pvp') as vitorias_pvp,
   count(*) filter (where e.tipo = 'vitoria_selvagem') as vitorias_selvagem,
   count(*) filter (where e.tipo = 'vitoria_raid') as vitorias_raid,
-  count(*) filter (where e.tipo = 'insignia') as insignias
+  count(*) filter (where e.tipo = 'insignia') as insignias,
+  count(distinct e.dex) filter (where e.tipo = 'captura' and e.dex is not null) as especies
 from eventos e left join jogadores j on j.uuid = e.jogador_uuid
 group by e.jogador_uuid;
 
@@ -134,5 +135,29 @@ begin
     where not exists (select 1 from duplas where jogador1_uuid in (ids[1], ids[2]) or jogador2_uuid in (ids[1], ids[2]));
   end loop;
 end $$;
+
+-- ---------- Extras da home (pontos, dex do server, mais capturados, recordes) ----------
+drop view if exists server_stats;
+create view server_stats with (security_invoker = true) as
+select count(distinct dex) filter (where tipo = 'captura' and dex is not null) as especies,
+  min(criado_em) as primeiro_evento
+from eventos;
+
+drop view if exists top_especies;
+create view top_especies with (security_invoker = true) as
+select pokemon, max(dex) as dex, count(*) as total, count(*) filter (where shiny) as shinies
+from eventos where tipo = 'captura' and pokemon is not null
+group by pokemon order by total desc limit 12;
+
+drop view if exists capturas_por_dia;
+create view capturas_por_dia with (security_invoker = true) as
+select jogador_uuid,
+  (array_agg(jogador order by criado_em desc))[1] as jogador,
+  (criado_em at time zone 'America/Sao_Paulo')::date as dia,
+  count(*) as total
+from eventos where tipo = 'captura'
+group by jogador_uuid, (criado_em at time zone 'America/Sao_Paulo')::date;
+
+grant select on server_stats, top_especies, capturas_por_dia to anon, service_role;
 
 notify pgrst, 'reload schema';

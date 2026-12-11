@@ -415,7 +415,6 @@ export function getPokemonSpriteUrl(dex?: number, shiny?: boolean): string | nul
   return shiny ? `${base}/shiny/${dex}.png` : `${base}/${dex}.png`;
 }
 
-
 // ---- Duplas ----
 
 export interface Dupla {
@@ -501,4 +500,294 @@ export async function deleteDupla(id: number): Promise<Dupla[]> {
   const { error } = await getSupabaseAdmin().from('duplas').delete().eq('id', id);
   if (error) throw error;
   return getDuplas();
+}
+
+// ---- Leaderboard geral (pontos), períodos e extras do site ----
+
+export type PeriodId = 'geral' | 'semana' | 'hoje';
+
+export interface TrainerRow {
+  uuid: string;
+  username: string;
+  skinUrl: string | null;
+  capturas: number;
+  shinies: number;
+  lendarios: number;
+  ultraentes: number;
+  miticos: number;
+  vitorias_npc: number;
+  vitorias_pvp: number;
+  vitorias_selvagem: number;
+  vitorias_raid: number;
+  derrotas_npc: number;
+  derrotas_pvp: number;
+  derrotas_selvagem: number;
+  derrotas_raid: number;
+  insignias: number;
+  /** Espécies diferentes capturadas (null se a view "ranking" ainda não tem a coluna) */
+  especies: number | null;
+  batalhas: number;
+  pontos: number;
+}
+
+export const BATTLE_POINTS = {
+  npc_win: 10,
+  player_win: 25,
+  wild_win: 5,
+  raid_win: 35,
+} as const;
+
+export const POINTS_RULES_TEXT = [
+  'Pontos: Captura +10 · Nova Espécie +20 · Shiny +100 · UB +175 · Lendário/Mítico +250 · Insígnia +150',
+  `Batalhas: Selvagem ±${BATTLE_POINTS.wild_win} ·  NPC ±${BATTLE_POINTS.npc_win} · PvP ±${BATTLE_POINTS.player_win} · Raid Den ±${BATTLE_POINTS.raid_win}`,
+].join(' · ');
+
+function computeBattleScore(r: Omit<TrainerRow, 'batalhas' | 'pontos'>): number {
+  const wins =
+    r.vitorias_npc * BATTLE_POINTS.npc_win +
+    r.vitorias_pvp * BATTLE_POINTS.player_win +
+    r.vitorias_selvagem * BATTLE_POINTS.wild_win +
+    r.vitorias_raid * BATTLE_POINTS.raid_win;
+
+  const losses =
+    r.derrotas_npc * BATTLE_POINTS.npc_win +
+    r.derrotas_pvp * BATTLE_POINTS.player_win +
+    r.derrotas_selvagem * BATTLE_POINTS.wild_win +
+    r.derrotas_raid * BATTLE_POINTS.raid_win;
+
+  return wins - losses;
+}
+
+function computePoints(r: Omit<TrainerRow, 'batalhas' | 'pontos'>): number {
+  const comuns = Math.max(0, r.capturas - r.shinies);
+  const total =
+    comuns * 10 +
+    r.shinies * 100 +
+    (r.lendarios + r.miticos) * 250 +
+    r.ultraentes * 175 +
+    computeBattleScore(r) +
+    r.insignias * 150 +
+    (r.especies ?? 0) * 20;
+
+  return Math.max(0, total);
+}
+
+function finishRow(r: Omit<TrainerRow, 'batalhas' | 'pontos'>): TrainerRow {
+  return {
+    ...r,
+    batalhas: r.vitorias_npc + r.vitorias_pvp + r.vitorias_selvagem + r.vitorias_raid,
+    pontos: computePoints(r),
+  };
+}
+
+const n = (v: unknown) => Number(v ?? 0) || 0;
+
+function rankingRowToTrainer(row: RankingRow): TrainerRow {
+  return finishRow({
+    uuid: row.jogador_uuid,
+    username: row.jogador,
+    skinUrl: (row.skin_url as string | null) ?? null,
+    capturas: n(row.capturas),
+    shinies: n(row.shinies),
+    lendarios: n(row.lendarios),
+    ultraentes: n(row.ultraentes),
+    miticos: n(row.miticos),
+    vitorias_npc: n(row.vitorias_npc),
+    vitorias_pvp: n(row.vitorias_pvp),
+    vitorias_selvagem: n(row.vitorias_selvagem),
+    vitorias_raid: n(row.vitorias_raid),
+    derrotas_npc: n(row.derrotas_npc),
+    derrotas_pvp: n(row.derrotas_pvp),
+    derrotas_selvagem: n(row.derrotas_selvagem),
+    derrotas_raid: n(row.derrotas_raid),
+    insignias: n(row.insignias),
+    especies: row.especies === undefined || row.especies === null ? null : n(row.especies),
+  });
+}
+
+// Início do dia em Brasília (UTC-3, sem horário de verão)
+function startOfTodayBRT(): Date {
+  const shifted = new Date(Date.now() - 3 * 3600_000);
+  shifted.setUTCHours(0, 0, 0, 0);
+  return new Date(shifted.getTime() + 3 * 3600_000);
+}
+
+function periodStart(period: PeriodId): Date | null {
+  if (period === 'hoje') return startOfTodayBRT();
+  if (period === 'semana') return new Date(Date.now() - 7 * 24 * 3600_000);
+  return null;
+}
+
+async function fetchEventsSince(since: Date, cap = 10_000): Promise<EventoRow[]> {
+  const db = getSupabaseReader();
+  const out: EventoRow[] = [];
+  for (let from = 0; from < cap; from += 1000) {
+    const { data, error } = await db
+      .from('eventos')
+      .select('*')
+      .gte('criado_em', since.toISOString())
+      .order('criado_em', { ascending: false })
+      .range(from, from + 999);
+    if (error) throw error;
+    out.push(...(data as EventoRow[]));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
+function aggregateEvents(rows: EventoRow[], skins: Map<string, string | null>): TrainerRow[] {
+  type Acc = Omit<TrainerRow, 'batalhas' | 'pontos'> & { dex: Set<number> };
+  const acc = new Map<string, Acc>();
+  for (const e of rows) {
+    let a = acc.get(e.jogador_uuid);
+    if (!a) {
+      a = {
+        uuid: e.jogador_uuid,
+        username: e.jogador,
+        skinUrl: skins.get(e.jogador_uuid) ?? null,
+        capturas: 0, shinies: 0, lendarios: 0, ultraentes: 0, miticos: 0,
+        vitorias_npc: 0, vitorias_pvp: 0, vitorias_selvagem: 0, vitorias_raid: 0,
+        derrotas_npc: 0, derrotas_pvp: 0, derrotas_selvagem: 0, derrotas_raid: 0,
+        insignias: 0,
+        especies: 0,
+        dex: new Set<number>(),
+      };
+      acc.set(e.jogador_uuid, a);
+    }
+    switch (e.tipo) {
+      case 'captura':
+        a.capturas++;
+        if (e.shiny) a.shinies++;
+        if (e.categoria === 'lendario') a.lendarios++;
+        if (e.categoria === 'mitico') a.miticos++;
+        if (e.categoria === 'ultraente') a.ultraentes++;
+        if (e.dex) a.dex.add(e.dex);
+        break;
+      case 'vitoria_npc': a.vitorias_npc++; break;
+      case 'vitoria_pvp': a.vitorias_pvp++; break;
+      case 'vitoria_raid': a.vitorias_raid++; break;
+      case 'vitoria_selvagem': a.vitorias_selvagem++; break;
+      case 'derrota_npc': a.derrotas_npc++; break;
+      case 'derrota_pvp': a.derrotas_pvp++; break;
+      case 'derrota_raid': a.derrotas_raid++; break;
+      case 'derrota_selvagem': a.derrotas_selvagem++; break;
+      case 'insignia': a.insignias++; break;
+    }
+  }
+  return Array.from(acc.values()).map(({ dex, ...r }) => finishRow({ ...r, especies: dex.size }));
+}
+
+function sortTrainers(list: TrainerRow[]): TrainerRow[] {
+  return list
+    .filter((t) => t.pontos > 0)
+    .sort((a, b) => b.pontos - a.pontos || b.capturas - a.capturas || a.username.localeCompare(b.username));
+}
+
+/** Tabela de classificação por pontos (geral, últimos 7 dias ou hoje). */
+export async function getLeaderboard(period: PeriodId = 'geral'): Promise<TrainerRow[]> {
+  const since = periodStart(period);
+  if (!since) {
+    const { data, error } = await getSupabaseReader().from('ranking').select('*');
+    if (error) throw error;
+    return sortTrainers((data as RankingRow[]).map(rankingRowToTrainer));
+  }
+  const [events, players] = await Promise.all([fetchEventsSince(since), getAllPlayers()]);
+  const skins = new Map(players.map((p) => [p.minecraft_uuid, p.skinUrl ?? null] as const));
+  return sortTrainers(aggregateEvents(events, skins));
+}
+
+export interface RecordEntry {
+  username: string;
+  uuid?: string;
+  pokemon?: string | null;
+  at?: string;
+  total?: number;
+  dia?: string;
+}
+
+export interface ServerExtras {
+  especiesServer: number | null;
+  diaTemporada: number | null;
+  topEspecies: { pokemon: string; dex: number | null; total: number; shinies: number }[];
+  primeiroLendario: RecordEntry | null;
+  primeiroShiny: RecordEntry | null;
+  primeiroNivel100: RecordEntry | null;
+  maisCapturasDia: RecordEntry | null;
+}
+
+async function safe<T>(q: PromiseLike<{ data: T | null; error: unknown }>): Promise<T | null> {
+  try {
+    const { data, error } = await q;
+    return error ? null : data;
+  } catch {
+    return null;
+  }
+}
+
+type FirstEv = { jogador_uuid: string; jogador: string; pokemon: string | null; criado_em: string };
+
+/** Extras da home. Tudo é opcional: se uma view do banco.sql ainda não existe, o item some. */
+export async function getServerExtras(): Promise<ServerExtras> {
+  const db = getSupabaseReader();
+  const base = () => db.from('eventos').select('jogador_uuid, jogador, pokemon, criado_em');
+  const firstOf = (q: PromiseLike<{ data: unknown; error: unknown }>) =>
+    safe<FirstEv[]>(q as PromiseLike<{ data: FirstEv[] | null; error: unknown }>).then((r) => r?.[0] ?? null);
+
+  const toEntry = (r: FirstEv | null): RecordEntry | null =>
+    r ? { username: r.jogador, uuid: r.jogador_uuid, pokemon: r.pokemon, at: r.criado_em } : null;
+
+  const [stats, top, firstEvent, lendario, shiny, nivel100, porDia] = await Promise.all([
+    safe<{ especies: number | null }>(db.from('server_stats').select('especies').maybeSingle()),
+    safe<{ pokemon: string; dex: number | null; total: number; shinies: number }[]>(
+      db.from('top_especies').select('pokemon, dex, total, shinies').order('total', { ascending: false }).limit(4)
+    ),
+    firstOf(base().order('criado_em', { ascending: true }).limit(1)),
+    firstOf(base().eq('tipo', 'captura').eq('categoria', 'lendario').order('criado_em', { ascending: true }).limit(1)),
+    firstOf(base().eq('tipo', 'captura').eq('shiny', true).order('criado_em', { ascending: true }).limit(1)),
+    firstOf(base().eq('tipo', 'captura').gte('nivel', 100).order('criado_em', { ascending: true }).limit(1)),
+    safe<{ jogador_uuid: string; jogador: string; dia: string; total: number }[]>(
+      db.from('capturas_por_dia').select('jogador_uuid, jogador, dia, total').order('total', { ascending: false }).limit(1)
+    ),
+  ]);
+
+  const dia = porDia?.[0];
+  return {
+    especiesServer: stats?.especies != null ? Number(stats.especies) : null,
+    diaTemporada: firstEvent
+      ? Math.floor((startOfTodayBRT().getTime() - new Date(firstEvent.criado_em).getTime()) / 86_400_000) + 1
+      : null,
+    topEspecies: (top ?? []).map((t) => ({ ...t, total: Number(t.total), shinies: Number(t.shinies) })),
+    primeiroLendario: toEntry(lendario),
+    primeiroShiny: toEntry(shiny),
+    primeiroNivel100: toEntry(nivel100),
+    maisCapturasDia: dia
+      ? { username: dia.jogador, uuid: dia.jogador_uuid, total: Number(dia.total), dia: dia.dia }
+      : null,
+  };
+}
+
+/** Últimas capturas de um jogador (para o "time" do perfil). */
+export async function getRecentCaptures(uuid: string, limit = 5): Promise<StatEvent[]> {
+  if (!UUID_RE.test(uuid)) return [];
+  const { data, error } = await getSupabaseReader()
+    .from('eventos')
+    .select('*')
+    .eq('jogador_uuid', uuid)
+    .eq('tipo', 'captura')
+    .order('criado_em', { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data as EventoRow[]).map(rowToEvent);
+}
+
+/** Insígnias já conquistadas por um jogador (nomes como o mod enviou). */
+export async function getPlayerBadges(uuid: string): Promise<string[]> {
+  if (!UUID_RE.test(uuid)) return [];
+  const { data, error } = await getSupabaseReader()
+    .from('eventos')
+    .select('insignia')
+    .eq('jogador_uuid', uuid)
+    .eq('tipo', 'insignia');
+  if (error) throw error;
+  return Array.from(new Set((data as { insignia: string | null }[]).map((r) => r.insignia).filter((x): x is string => !!x)));
 }

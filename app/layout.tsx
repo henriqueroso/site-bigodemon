@@ -1,16 +1,6 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Silkscreen } from "next/font/google";
+import { Silkscreen, Space_Grotesk, Space_Mono } from "next/font/google";
 import "./globals.css";
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
 
 const silkscreen = Silkscreen({
   variable: "--font-silkscreen",
@@ -18,9 +8,20 @@ const silkscreen = Silkscreen({
   subsets: ["latin"],
 });
 
+const grotesk = Space_Grotesk({
+  variable: "--font-grotesk",
+  subsets: ["latin"],
+});
+
+const spaceMono = Space_Mono({
+  variable: "--font-space-mono",
+  weight: ["400", "700"],
+  subsets: ["latin"],
+});
+
 export const metadata: Metadata = {
-  title: "Cobblemon League — Hall da Fama & Pokédex",
-  description: "Rankings, atividades ao vivo e sorteio Monotype em duplas da Cobblemon League.",
+  title: "Bigodemon — Ranking da Cobblemon League",
+  description: "Rankings, atividade ao vivo, perfis de treinadores e duplas da Cobblemon League.",
 };
 
 export default function RootLayout({
@@ -31,9 +32,9 @@ export default function RootLayout({
   return (
     <html
       lang="pt-BR"
-      className={`${geistSans.variable} ${geistMono.variable} ${silkscreen.variable} h-full antialiased dark`}
+      className={`${silkscreen.variable} ${grotesk.variable} ${spaceMono.variable} h-full antialiased dark`}
     >
-      <body className="min-h-full flex flex-col bg-[#050a12] text-[#e6f1f8]">
+      <body className="min-h-full flex flex-col bg-[#060d13] text-[#e6f4f8]">
         {children}
       </body>
     </html>

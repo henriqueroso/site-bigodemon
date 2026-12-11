@@ -82,7 +82,7 @@ function SkinHead({
       width={body ? size * 2 : size}
       height={body ? size * 4 : size}
       aria-label={username}
-      className={`rounded-lg shrink-0 pixelated ${className}`}
+      className={`shrink-0 pixelated ${className}`}
       style={body ? { imageRendering: 'pixelated' } : { width: size, height: size, imageRendering: 'pixelated' }}
     />
   );
@@ -117,7 +117,7 @@ export function PlayerAvatar({
     return (
       <div
         style={{ width: size, height: size }}
-        className={`flex items-center justify-center rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-black select-none shrink-0 ${className}`}
+        className={`flex items-center justify-center bg-[#2C5A70] text-white font-pixel text-xs select-none shrink-0 ${className}`}
         title={username}
       >
         {username.slice(0, 2).toUpperCase()}
@@ -138,7 +138,7 @@ export function PlayerAvatar({
       width={size}
       height={size}
       onError={() => setFailed(true)}
-      className={`rounded-lg object-contain shrink-0 ${pixelated ? 'pixelated' : ''} ${className}`}
+      className={`object-contain shrink-0 ${pixelated ? 'pixelated' : ''} ${className}`}
     />
   );
 }

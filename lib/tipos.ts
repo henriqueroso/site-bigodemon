@@ -27,3 +27,32 @@ export const POKEMON_TYPES: PokemonTypeInfo[] = [
   { id: 'steel', name: 'Aço', icon: '⚙️', color: 'from-slate-400/25 to-slate-900', border: 'border-slate-300/50', badge: 'bg-slate-500/20 text-slate-200' },
   { id: 'fairy', name: 'Fada', icon: '✨', color: 'from-fuchsia-400/25 to-pink-950', border: 'border-fuchsia-300/50', badge: 'bg-fuchsia-500/20 text-fuchsia-200' },
 ];
+
+// Cores dos tipos no visual pixel-art do site (fundo + cor do texto)
+export const TYPE_COLORS: Record<string, { bg: string; fg: string }> = {
+  normal: { bg: '#B8B2A0', fg: '#0B1A26' },
+  fire: { bg: '#F08A3E', fg: '#0B1A26' },
+  water: { bg: '#4A90DA', fg: '#0B1A26' },
+  grass: { bg: '#5DBE62', fg: '#0B1A26' },
+  electric: { bg: '#F2C94C', fg: '#0B1A26' },
+  ice: { bg: '#73CEC0', fg: '#0B1A26' },
+  fighting: { bg: '#E06A50', fg: '#0B1A26' },
+  poison: { bg: '#A55EC9', fg: '#FFFFFF' },
+  ground: { bg: '#C99556', fg: '#0B1A26' },
+  flying: { bg: '#8FA8E8', fg: '#0B1A26' },
+  psychic: { bg: '#F06C8A', fg: '#0B1A26' },
+  bug: { bg: '#A8C04A', fg: '#0B1A26' },
+  rock: { bg: '#A89A6A', fg: '#0B1A26' },
+  ghost: { bg: '#7A5FA8', fg: '#FFFFFF' },
+  dragon: { bg: '#7466E0', fg: '#FFFFFF' },
+  dark: { bg: '#5A5560', fg: '#FFFFFF' },
+  steel: { bg: '#8AA0AE', fg: '#0B1A26' },
+  fairy: { bg: '#E58FC4', fg: '#0B1A26' },
+};
+
+export function typeInfo(id: string | null | undefined) {
+  if (!id) return null;
+  const t = POKEMON_TYPES.find((x) => x.id === id);
+  if (!t) return null;
+  return { ...t, ...(TYPE_COLORS[id] ?? { bg: '#3A5566', fg: '#FFFFFF' }) };
+}

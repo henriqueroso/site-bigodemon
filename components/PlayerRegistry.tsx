@@ -171,21 +171,21 @@ export function PlayerRegistry({
   };
 
   return (
-    <section className="dex-frame rounded-2xl p-5 sm:p-6 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-sky-400/20 pb-4">
+    <section className="px-panel p-5 sm:p-6 space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b-2 border-[#1F4458] pb-4">
         <div>
-          <span className="font-pixel text-[10px] text-sky-300 uppercase">
+          <span className="font-pixel text-[11px] text-[#F2C94C] tracking-[.08em] uppercase">
             TRAINER REGISTRY • LEAGUE ROSTER
           </span>
-          <h2 className="text-xl sm:text-2xl font-black text-white mt-1">
+          <h2 className="px-title text-xl sm:text-2xl mt-1.5">
             Cadastro de Players
           </h2>
-          <p className="text-xs text-sky-200/70 mt-0.5">
+          <p className="text-sm text-[#A9C7D2] mt-1">
             Adicione os treinadores da liga para usar nos sorteios de duplas/caixas e vincular estatísticas depois.
           </p>
         </div>
 
-        <span className="font-pixel text-[11px] px-3 py-1.5 rounded-lg bg-[#05101d] border border-sky-400/30 text-sky-300 self-start sm:self-auto">
+        <span className="font-pixel text-[11px] px-3 py-1.5 bg-[#0D2232] border-2 border-[#2C5A70] text-[#F2C94C] self-start sm:self-auto">
           {players.length} PLAYERS
         </span>
       </div>
@@ -196,7 +196,7 @@ export function PlayerRegistry({
         className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
       >
         <div className="md:col-span-5">
-          <label className="block text-xs font-bold text-sky-200 mb-1.5">
+          <label className="px-label block mb-1.5">
             Nick do Minecraft *
           </label>
           <input
@@ -204,12 +204,12 @@ export function PlayerRegistry({
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder="Ex.: Tubarinhoo"
-            className="w-full bg-[#050e19] border border-sky-400/30 focus:border-sky-300 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-sky-200/35 outline-none"
+            className="px-input"
           />
         </div>
 
         <div className="md:col-span-4">
-          <label className="block text-xs font-bold text-sky-200 mb-1.5">
+          <label className="px-label block mb-1.5">
             UUID do Minecraft (opcional)
           </label>
           <input
@@ -217,27 +217,27 @@ export function PlayerRegistry({
             value={minecraftUuid}
             onChange={(e) => setMinecraftUuid(e.target.value)}
             placeholder="Gerado automaticamente se vazio"
-            className="w-full bg-[#050e19] border border-sky-400/30 focus:border-sky-300 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-sky-200/35 outline-none"
+            className="px-input"
           />
         </div>
 
         <div className="md:col-span-12 grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
-          <label className="flex items-center gap-2 text-xs font-bold text-sky-200 cursor-pointer">
+          <label className="flex items-center gap-2 text-sm text-[#B8D3DD] cursor-pointer">
             <input
               type="checkbox"
               checked={!premium}
               onChange={(e) => setPremium(!e.target.checked)}
-              className="accent-sky-400 w-4 h-4"
+              className="accent-[#F2C94C] w-4 h-4"
             />
             Não tem Minecraft original (conta pirata/offline)
           </label>
           <div className="flex items-center gap-2">
-            <label className="text-xs font-bold text-sky-200 shrink-0">Skin (.png 64x64)</label>
+            <label className="px-label shrink-0">Skin (.png 64x64)</label>
             <input
               type="file"
               accept="image/png"
               onChange={(e) => setSkinFile(e.target.files?.[0] ?? null)}
-              className="w-full text-xs text-sky-200/80 file:mr-2 file:rounded-lg file:border-0 file:bg-sky-400/20 file:px-3 file:py-1.5 file:text-sky-200 file:font-bold cursor-pointer"
+              className="w-full text-xs text-[#A9C7D2] file:mr-2 file:border-0 file:bg-[#F2C94C] file:px-3 file:py-1.5 file:text-[#0B1A26] file:font-pixel file:cursor-pointer cursor-pointer"
             />
           </div>
         </div>
@@ -246,7 +246,7 @@ export function PlayerRegistry({
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full py-2.5 px-4 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-pixel text-xs font-bold transition disabled:opacity-50 cursor-pointer"
+            className="px-btn px-btn-gold w-full min-h-11"
           >
             {isSubmitting ? 'SALVANDO...' : '+ CADASTRAR'}
           </button>
@@ -263,10 +263,10 @@ export function PlayerRegistry({
 
       {feedback && (
         <div
-          className={`rounded-xl px-4 py-2.5 text-xs font-bold border ${
+          className={`px-4 py-2.5 text-sm font-semibold border-2 ${
             feedback.type === 'success'
-              ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-              : 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+              ? 'bg-[#0E2A20] border-[#2E6A45] text-[#9BE7A8]'
+              : 'bg-[#2A1215] border-[#8A3A34] text-[#F0A39C]'
           }`}
         >
           {feedback.text}
@@ -276,7 +276,7 @@ export function PlayerRegistry({
       {/* Lista de Treinadores Cadastrados */}
       <div className="space-y-4 pt-2">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <h3 className="font-pixel text-xs text-sky-200">
+          <h3 className="font-pixel text-xs text-[#B8D3DD]">
             TREINADORES CADASTRADOS ({filteredPlayers.length})
           </h3>
           <input
@@ -284,12 +284,12 @@ export function PlayerRegistry({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filtrar por nick ou UUID..."
-            className="w-full sm:w-64 bg-[#050e19] border border-sky-400/25 focus:border-sky-300 rounded-xl px-3 py-1.5 text-xs text-white placeholder:text-sky-200/35 outline-none"
+            className="px-input sm:w-64 py-1.5! text-xs!"
           />
         </div>
 
         {filteredPlayers.length === 0 ? (
-          <div className="text-center py-10 text-xs text-sky-200/60 border border-dashed border-sky-400/25 rounded-xl">
+          <div className="text-center py-10 text-sm text-[#8FB3C2] border-2 border-dashed border-[#2C5A70]">
             Nenhum jogador encontrado. Cadastre um nick acima.
           </div>
         ) : (
@@ -297,7 +297,7 @@ export function PlayerRegistry({
             {filteredPlayers.map((player) => (
               <div
                 key={player.minecraft_uuid}
-                className="dex-card rounded-xl p-3.5 flex items-center justify-between gap-3"
+                className="px-card p-3.5 flex items-center justify-between gap-3"
               >
                 <Link
                   href={`/player/${player.minecraft_uuid}`}
@@ -307,13 +307,13 @@ export function PlayerRegistry({
                     username={player.username}
                     skinUrl={player.skinUrl}
                     size={40}
-                    className="w-10 h-10 rounded-lg border border-sky-400/25 shrink-0 group-hover:scale-105 transition"
+                    className="w-10 h-10 rounded-none! shrink-0"
                   />
                   <div className="min-w-0">
-                    <p className="font-bold text-sm text-white group-hover:text-sky-300 truncate">
+                    <p className="font-semibold text-sm text-white group-hover:text-[#F2C94C] truncate">
                       {player.username}
                     </p>
-                    <p className="text-[11px] font-mono text-sky-200/55 truncate">
+                    <p className="text-[11px] font-mono text-[#8FB3C2] truncate">
                       {player.minecraft_uuid}
                     </p>
                   </div>
@@ -325,7 +325,7 @@ export function PlayerRegistry({
                     setSkinTarget(player.minecraft_uuid);
                     skinInputRef.current?.click();
                   }}
-                  className="text-xs font-bold px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 transition shrink-0 cursor-pointer"
+                  className="px-btn min-h-8! px-2.5! text-[11px]! shrink-0"
                   title="Enviar/trocar skin (.png)"
                 >
                   Skin
@@ -333,7 +333,7 @@ export function PlayerRegistry({
                 <button
                   type="button"
                   onClick={() => handleRemove(player.minecraft_uuid)}
-                  className="text-xs font-bold px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition shrink-0 cursor-pointer"
+                  className="px-btn px-btn-danger min-h-8! px-2.5! text-[11px]! shrink-0"
                   title="Remover jogador"
                 >
                   Remover
