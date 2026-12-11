@@ -37,6 +37,7 @@ export default async function PlayerProfilePage({
             <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-4 shrink-0">
               <PlayerAvatar
                 username={profile.player.username}
+                skinUrl={profile.player.skinUrl}
                 size={100}
                 variant="body"
                 className="h-28 w-auto rounded-xl"

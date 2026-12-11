@@ -42,21 +42,41 @@ insert into jogadores (uuid, nome)
 select distinct on (jogador_uuid) jogador_uuid, jogador from eventos order by jogador_uuid, criado_em desc
 on conflict (uuid) do nothing;
 
+-- Players sem Minecraft original (UUID offline) e skin enviada pelo site
+alter table jogadores add column if not exists premium boolean not null default true;
+alter table jogadores add column if not exists skin_url text;
+
+-- Mesmo UUID que o servidor offline gera para o nick (Java: UUID.nameUUIDFromBytes("OfflinePlayer:" + nick))
+create or replace function uuid_offline(nome text) returns uuid
+language plpgsql immutable as $$
+declare b bytea := decode(md5('OfflinePlayer:' || nome), 'hex');
+begin
+  b := set_byte(b, 6, (get_byte(b, 6) & 15) | 48);
+  b := set_byte(b, 8, (get_byte(b, 8) & 63) | 128);
+  return encode(b, 'hex')::uuid;
+end $$;
+
+-- Bucket público onde ficam os arquivos de skin (png)
+insert into storage.buckets (id, name, public) values ('skins', 'skins', true)
+on conflict (id) do nothing;
+
 drop view if exists ranking;
 create view ranking with (security_invoker = true) as
-select jogador_uuid,
-  (array_agg(jogador order by criado_em desc))[1] as jogador,
-  count(*) filter (where tipo = 'captura') as capturas,
-  count(*) filter (where tipo = 'captura' and shiny) as shinies,
-  count(*) filter (where tipo = 'captura' and categoria = 'lendario') as lendarios,
-  count(*) filter (where tipo = 'captura' and categoria = 'ultraente') as ultraentes,
-  count(*) filter (where tipo = 'captura' and categoria = 'mitico') as miticos,
-  count(*) filter (where tipo = 'vitoria_npc') as vitorias_npc,
-  count(*) filter (where tipo = 'vitoria_pvp') as vitorias_pvp,
-  count(*) filter (where tipo = 'vitoria_selvagem') as vitorias_selvagem,
-  count(*) filter (where tipo = 'vitoria_raid') as vitorias_raid,
-  count(*) filter (where tipo = 'insignia') as insignias
-from eventos group by jogador_uuid;
+select e.jogador_uuid,
+  (array_agg(e.jogador order by e.criado_em desc))[1] as jogador,
+  max(j.skin_url) as skin_url,
+  count(*) filter (where e.tipo = 'captura') as capturas,
+  count(*) filter (where e.tipo = 'captura' and e.shiny) as shinies,
+  count(*) filter (where e.tipo = 'captura' and e.categoria = 'lendario') as lendarios,
+  count(*) filter (where e.tipo = 'captura' and e.categoria = 'ultraente') as ultraentes,
+  count(*) filter (where e.tipo = 'captura' and e.categoria = 'mitico') as miticos,
+  count(*) filter (where e.tipo = 'vitoria_npc') as vitorias_npc,
+  count(*) filter (where e.tipo = 'vitoria_pvp') as vitorias_pvp,
+  count(*) filter (where e.tipo = 'vitoria_selvagem') as vitorias_selvagem,
+  count(*) filter (where e.tipo = 'vitoria_raid') as vitorias_raid,
+  count(*) filter (where e.tipo = 'insignia') as insignias
+from eventos e left join jogadores j on j.uuid = e.jogador_uuid
+group by e.jogador_uuid;
 
 -- Permissões: o site e o público só leem; quem escreve é o mod / o servidor do site (chave secret)
 alter table eventos enable row level security;
@@ -69,3 +89,46 @@ grant select on eventos, jogadores, ranking to anon;
 grant select, insert on eventos to service_role;
 grant select, insert, update, delete on jogadores to service_role;
 grant select on ranking to service_role;
+
+-- ---------- Duplas ----------
+create table if not exists duplas (
+  id bigint generated always as identity primary key,
+  criado_em timestamptz not null default now(),
+  nome text not null,
+  jogador1_uuid uuid not null references jogadores(uuid) on delete cascade,
+  jogador2_uuid uuid not null references jogadores(uuid) on delete cascade,
+  constraint duplas_jogadores_diferentes check (jogador1_uuid <> jogador2_uuid),
+  constraint duplas_jogador1_unico unique (jogador1_uuid),
+  constraint duplas_jogador2_unico unique (jogador2_uuid)
+);
+alter table duplas enable row level security;
+drop policy if exists "leitura publica" on duplas;
+create policy "leitura publica" on duplas for select to anon using (true);
+grant select on duplas to anon;
+grant select, insert, update, delete on duplas to service_role;
+
+-- Duplas iniciais. Se o player ainda não existir, é criado com UUID offline (sem Minecraft original).
+do $$
+declare
+  par text[];
+  pares text[][] := array[['Flowks','Tubarinhoo'],['Brutulun','Ferdovski'],['Hectu','LucasBoyDz7']];
+  ids uuid[];
+  n text;
+  u uuid;
+  i int;
+begin
+  foreach par slice 1 in array pares loop
+    ids := '{}';
+    foreach n in array par loop
+      select uuid into u from jogadores where lower(nome) = lower(n) limit 1;
+      if u is null then
+        u := uuid_offline(n);
+        insert into jogadores (uuid, nome, premium) values (u, n, false) on conflict (uuid) do nothing;
+      end if;
+      ids := ids || u;
+    end loop;
+    insert into duplas (nome, jogador1_uuid, jogador2_uuid)
+    select par[1] || ' & ' || par[2], ids[1], ids[2]
+    where not exists (select 1 from duplas where jogador1_uuid in (ids[1], ids[2]) or jogador2_uuid in (ids[1], ids[2]));
+  end loop;
+end $$;

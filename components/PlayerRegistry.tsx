@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PlayerAvatar } from '@/components/PlayerAvatar';
 import type { RegisteredPlayer } from '@/lib/store';
 
@@ -17,6 +17,10 @@ export function PlayerRegistry({
   const [players, setPlayers] = useState<RegisteredPlayer[]>(initialPlayers);
   const [username, setUsername] = useState('');
   const [minecraftUuid, setMinecraftUuid] = useState('');
+  const [premium, setPremium] = useState(true);
+  const [skinFile, setSkinFile] = useState<File | null>(null);
+  const [skinTarget, setSkinTarget] = useState<string | null>(null);
+  const skinInputRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -86,14 +90,12 @@ export function PlayerRegistry({
     setFeedback(null);
 
     try {
-      const res = await fetch('/api/players', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: cleanName,
-          minecraftUuid: minecraftUuid.trim() || undefined,
-        }),
-      });
+      const body = new FormData();
+      body.set('username', cleanName);
+      body.set('premium', String(premium));
+      if (minecraftUuid.trim()) body.set('minecraftUuid', minecraftUuid.trim());
+      if (skinFile) body.set('skin', skinFile);
+      const res = await fetch('/api/players', { method: 'POST', body });
 
       const data = await res.json();
 
@@ -110,6 +112,8 @@ export function PlayerRegistry({
       saveBackup(data.players);
       setUsername('');
       setMinecraftUuid('');
+      setSkinFile(null);
+      setPremium(true);
       setFeedback({
         type: 'success',
         text: `Treinador "${data.player.username}" cadastrado com sucesso!`,
@@ -139,6 +143,30 @@ export function PlayerRegistry({
       }
     } catch {
       setFeedback({ type: 'error', text: 'Erro ao remover jogador.' });
+    }
+  };
+
+  const uploadSkin = async (file: File | undefined) => {
+    const uuid = skinTarget;
+    setSkinTarget(null);
+    if (skinInputRef.current) skinInputRef.current.value = '';
+    if (!file || !uuid) return;
+    const body = new FormData();
+    body.set('uuid', uuid);
+    body.set('skin', file);
+    try {
+      const res = await fetch('/api/players/skin', { method: 'POST', body });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: data.error || 'Não foi possível enviar a skin.' });
+        return;
+      }
+      setPlayers(data.players);
+      saveBackup(data.players);
+      setFeedback({ type: 'success', text: 'Skin atualizada!' });
+      router.refresh();
+    } catch {
+      setFeedback({ type: 'error', text: 'Erro de conexão ao enviar a skin.' });
     }
   };
 
@@ -193,6 +221,27 @@ export function PlayerRegistry({
           />
         </div>
 
+        <div className="md:col-span-12 grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
+          <label className="flex items-center gap-2 text-xs font-bold text-sky-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={!premium}
+              onChange={(e) => setPremium(!e.target.checked)}
+              className="accent-sky-400 w-4 h-4"
+            />
+            Não tem Minecraft original (conta pirata/offline)
+          </label>
+          <div className="flex items-center gap-2">
+            <label className="text-xs font-bold text-sky-200 shrink-0">Skin (.png 64x64)</label>
+            <input
+              type="file"
+              accept="image/png"
+              onChange={(e) => setSkinFile(e.target.files?.[0] ?? null)}
+              className="w-full text-xs text-sky-200/80 file:mr-2 file:rounded-lg file:border-0 file:bg-sky-400/20 file:px-3 file:py-1.5 file:text-sky-200 file:font-bold cursor-pointer"
+            />
+          </div>
+        </div>
+
         <div className="md:col-span-3">
           <button
             type="submit"
@@ -203,6 +252,14 @@ export function PlayerRegistry({
           </button>
         </div>
       </form>
+
+      <input
+        ref={skinInputRef}
+        type="file"
+        accept="image/png"
+        className="hidden"
+        onChange={(e) => uploadSkin(e.target.files?.[0])}
+      />
 
       {feedback && (
         <div
@@ -248,6 +305,7 @@ export function PlayerRegistry({
                 >
                   <PlayerAvatar
                     username={player.username}
+                    skinUrl={player.skinUrl}
                     size={40}
                     className="w-10 h-10 rounded-lg border border-sky-400/25 shrink-0 group-hover:scale-105 transition"
                   />
@@ -261,6 +319,17 @@ export function PlayerRegistry({
                   </div>
                 </Link>
 
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSkinTarget(player.minecraft_uuid);
+                    skinInputRef.current?.click();
+                  }}
+                  className="text-xs font-bold px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 transition shrink-0 cursor-pointer"
+                  title="Enviar/trocar skin (.png)"
+                >
+                  Skin
+                </button>
                 <button
                   type="button"
                   onClick={() => handleRemove(player.minecraft_uuid)}

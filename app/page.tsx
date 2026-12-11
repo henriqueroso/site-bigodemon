@@ -215,6 +215,7 @@ export default async function HomePage({
                       <div className="w-20 h-20 rounded-2xl bg-[#050c15] border border-amber-400/40 flex items-center justify-center shrink-0 overflow-hidden">
                         <PlayerAvatar
                           username={champion.player.username}
+                          skinUrl={champion.player.skinUrl}
                           size={72}
                           className="w-18 h-18 rounded-xl"
                         />
@@ -261,6 +262,7 @@ export default async function HomePage({
                               </span>
                               <PlayerAvatar
                                 username={item.player.username}
+                                skinUrl={item.player.skinUrl}
                                 size={36}
                                 className="w-9 h-9 rounded-lg border border-sky-400/25 shrink-0"
                               />
@@ -442,6 +444,7 @@ export default async function HomePage({
 
                               <PlayerAvatar
                                 username={row.player.username}
+                                skinUrl={row.player.skinUrl}
                                 size={40}
                                 className="w-10 h-10 rounded-lg border border-sky-400/25 group-hover:scale-105 transition shrink-0"
                               />

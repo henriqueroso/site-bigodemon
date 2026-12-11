@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { getSupabaseAdmin, getSupabaseReader } from '@/lib/supabase';
 
 export type CategoryId =
@@ -36,6 +37,8 @@ export interface RegisteredPlayer {
   minecraft_uuid: string;
   username: string;
   createdAt?: string;
+  premium?: boolean;
+  skinUrl?: string | null;
 }
 
 export interface StatEvent {
@@ -76,14 +79,20 @@ interface EventoRow {
 interface RankingRow {
   jogador_uuid: string;
   jogador: string;
-  [coluna: string]: string | number;
+  [coluna: string]: string | number | null;
 }
 
 interface JogadorRow {
   uuid: string;
   nome: string;
   criado_em: string;
+  premium: boolean;
+  skin_url: string | null;
 }
+
+const JOGADOR_COLS = 'uuid, nome, criado_em, premium, skin_url';
+const SKIN_BUCKET = 'skins';
+const SKIN_MAX_BYTES = 200 * 1024;
 
 // Coluna da view "ranking" que alimenta cada categoria
 const RANKING_COLUMN: Record<CategoryId, string> = {
@@ -151,7 +160,13 @@ function rowToEvent(r: EventoRow): StatEvent {
 }
 
 function rowToPlayer(r: JogadorRow): RegisteredPlayer {
-  return { minecraft_uuid: r.uuid, username: r.nome, createdAt: r.criado_em };
+  return {
+    minecraft_uuid: r.uuid,
+    username: r.nome,
+    createdAt: r.criado_em,
+    premium: r.premium,
+    skinUrl: r.skin_url,
+  };
 }
 
 // ---- Players ----
@@ -159,7 +174,7 @@ function rowToPlayer(r: JogadorRow): RegisteredPlayer {
 export async function getAllPlayers(): Promise<RegisteredPlayer[]> {
   const { data, error } = await getSupabaseReader()
     .from('jogadores')
-    .select('uuid, nome, criado_em')
+    .select(JOGADOR_COLS)
     .order('nome', { ascending: true });
   if (error) throw error;
   return (data as JogadorRow[]).map(rowToPlayer).sort((a, b) =>
@@ -187,9 +202,53 @@ async function lookupMojangUuid(username: string): Promise<string | null> {
   }
 }
 
+// UUID que servidores offline (sem Minecraft original) geram para o nick
+export function offlineUuid(username: string): string {
+  const b = createHash('md5').update(`OfflinePlayer:${username}`).digest();
+  b[6] = (b[6] & 0x0f) | 0x30;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  return normalizeUuid(b.toString('hex'))!;
+}
+
+export async function saveSkin(
+  uuid: string,
+  file: File
+): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  if (file.size > SKIN_MAX_BYTES) return { ok: false, error: 'A skin deve ter no máximo 200 KB.' };
+  const buf = Buffer.from(await file.arrayBuffer());
+  const isPng = buf.length > 24 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (!isPng) return { ok: false, error: 'A skin precisa ser um arquivo .png.' };
+  const w = buf.readUInt32BE(16);
+  const h = buf.readUInt32BE(20);
+  if (w !== 64 || (h !== 64 && h !== 32)) {
+    return { ok: false, error: `Tamanho de skin inválido (${w}x${h}). Use 64x64 ou 64x32.` };
+  }
+
+  const admin = getSupabaseAdmin();
+  const path = `${uuid}.png`;
+  const { error: upErr } = await admin.storage
+    .from(SKIN_BUCKET)
+    .upload(path, buf, { contentType: 'image/png', upsert: true, cacheControl: '3600' });
+  if (upErr) throw upErr;
+
+  const url = `${admin.storage.from(SKIN_BUCKET).getPublicUrl(path).data.publicUrl}?v=${Date.now()}`;
+  const { error } = await admin.from('jogadores').update({ skin_url: url }).eq('uuid', uuid);
+  if (error) throw error;
+  return { ok: true, url };
+}
+
+export async function removeSkin(uuid: string) {
+  const admin = getSupabaseAdmin();
+  await admin.storage.from(SKIN_BUCKET).remove([`${uuid}.png`]);
+  const { error } = await admin.from('jogadores').update({ skin_url: null }).eq('uuid', uuid);
+  if (error) throw error;
+}
+
 export async function registerPlayerInStore(params: {
   username: string;
   minecraftUuid?: string;
+  premium?: boolean;
+  skin?: File | null;
 }): Promise<
   | { ok: true; player: RegisteredPlayer; players: RegisteredPlayer[] }
   | { ok: false; error: string }
@@ -203,7 +262,7 @@ export async function registerPlayerInStore(params: {
 
   const { data: sameName, error: nameErr } = await admin
     .from('jogadores')
-    .select('uuid, nome, criado_em')
+    .select(JOGADOR_COLS)
     .ilike('nome', cleanUsername.replace(/[%_]/g, '\\$&'))
     .limit(1);
   if (nameErr) throw nameErr;
@@ -215,8 +274,13 @@ export async function registerPlayerInStore(params: {
   }
 
   // O UUID precisa ser o real do Minecraft, senão os eventos do mod não batem com o cadastro
+  const premium = params.premium !== false;
   let uuid: string | null = null;
-  if (params.minecraftUuid?.trim()) {
+  if (!premium) {
+    // Sem Minecraft original: não existe na Mojang, usa o UUID offline do servidor
+    uuid = params.minecraftUuid?.trim() ? normalizeUuid(params.minecraftUuid) : offlineUuid(cleanUsername);
+    if (!uuid) return { ok: false, error: 'UUID inválido.' };
+  } else if (params.minecraftUuid?.trim()) {
     uuid = normalizeUuid(params.minecraftUuid);
     if (!uuid) return { ok: false, error: 'UUID inválido. Use o formato do Minecraft (32 caracteres).' };
   } else {
@@ -231,7 +295,7 @@ export async function registerPlayerInStore(params: {
 
   const { data: sameUuid, error: uuidErr } = await admin
     .from('jogadores')
-    .select('uuid, nome, criado_em')
+    .select(JOGADOR_COLS)
     .eq('uuid', uuid)
     .limit(1);
   if (uuidErr) throw uuidErr;
@@ -244,10 +308,19 @@ export async function registerPlayerInStore(params: {
 
   const { data: inserted, error: insErr } = await admin
     .from('jogadores')
-    .insert({ uuid, nome: cleanUsername })
-    .select('uuid, nome, criado_em')
+    .insert({ uuid, nome: cleanUsername, premium })
+    .select(JOGADOR_COLS)
     .single();
   if (insErr) throw insErr;
+
+  if (params.skin && params.skin.size > 0) {
+    const skinRes = await saveSkin(uuid, params.skin);
+    if (!skinRes.ok) {
+      // Desfaz o cadastro para o usuário poder tentar de novo com outra skin
+      await admin.from('jogadores').delete().eq('uuid', uuid);
+      return skinRes;
+    }
+  }
 
   return {
     ok: true,
@@ -260,6 +333,7 @@ export async function removePlayerFromStore(
   minecraftUuid: string
 ): Promise<RegisteredPlayer[]> {
   // Remove só o cadastro: o histórico de eventos é mantido
+  await getSupabaseAdmin().storage.from(SKIN_BUCKET).remove([`${minecraftUuid}.png`]);
   const { error } = await getSupabaseAdmin()
     .from('jogadores')
     .delete()
@@ -280,6 +354,7 @@ export async function getRanking(category: CategoryId) {
       player: {
         minecraft_uuid: row.jogador_uuid,
         username: row.jogador,
+        skinUrl: (row.skin_url as string | null) ?? null,
       } as RegisteredPlayer,
       total: Number(row[column] ?? 0),
     }))
@@ -303,7 +378,7 @@ export async function getPlayerProfile(uuid: string) {
 
   const [{ data: jog, error: e1 }, { data: rank, error: e2 }, { data: evs, error: e3 }] =
     await Promise.all([
-      db.from('jogadores').select('uuid, nome, criado_em').eq('uuid', uuid).maybeSingle(),
+      db.from('jogadores').select(JOGADOR_COLS).eq('uuid', uuid).maybeSingle(),
       db.from('ranking').select('*').eq('jogador_uuid', uuid).maybeSingle(),
       db
         .from('eventos')
@@ -318,7 +393,7 @@ export async function getPlayerProfile(uuid: string) {
 
   const player: RegisteredPlayer = jog
     ? rowToPlayer(jog as JogadorRow)
-    : { minecraft_uuid: uuid, username: (rank as RankingRow).jogador };
+    : { minecraft_uuid: uuid, username: String((rank as RankingRow).jogador) };
 
   const stats: Record<string, number> = {};
   for (const cat of CATEGORIES) {

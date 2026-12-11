@@ -20,11 +20,14 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    const form = await request.formData();
+    const str = (k: string) => (typeof form.get(k) === 'string' ? (form.get(k) as string) : '');
+    const skin = form.get('skin');
     const result = await registerPlayerInStore({
-      username: typeof body.username === 'string' ? body.username : '',
-      minecraftUuid:
-        typeof body.minecraftUuid === 'string' ? body.minecraftUuid : undefined,
+      username: str('username'),
+      minecraftUuid: str('minecraftUuid') || undefined,
+      premium: str('premium') !== 'false',
+      skin: skin instanceof File ? skin : null,
     });
 
     if (!result.ok) {
