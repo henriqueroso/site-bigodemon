@@ -6,6 +6,7 @@ import { PlayerRegistry } from '@/components/PlayerRegistry';
 import { SiteShell } from '@/components/SiteShell';
 import { TrainersList } from '@/components/TrainersList';
 import { BigodedexView } from '@/components/BigodedexView';
+import { isCurrentUserAdmin } from '@/lib/admin';
 import {
   CATEGORIES,
   CategoryId,
@@ -159,11 +160,15 @@ export default async function HomePage({
     );
   }
   if (params.tab === 'dex') {
-    const [players, duplas] = await Promise.all([getAllPlayers(), getDuplas()]);
+    const [players, duplas, isAdmin] = await Promise.all([
+      getAllPlayers(),
+      getDuplas(),
+      isCurrentUserAdmin(),
+    ]);
     return (
       <SiteShell active="dex" liveLabel="BIGODEDEX">
         <main className="max-w-[1320px] mx-auto px-5 sm:px-9 pt-11 pb-14">
-          <BigodedexView players={players} duplas={duplas} />
+          <BigodedexView players={players} duplas={duplas} isAdmin={isAdmin} />
         </main>
       </SiteShell>
     );

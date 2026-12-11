@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 
 const SERVER_IP = 'enx-soc-7.enx.host:10018';
 const ADMIN_USER = 'Tubarinho';
@@ -27,6 +28,7 @@ function Logo() {
 }
 
 export function WelcomeGate({ onEnter }: { onEnter: (role: 'common' | 'admin') => void }) {
+  const router = useRouter();
   const [tab, setTab] = useState<'common' | 'admin'>('common');
   const [visitorName, setVisitorName] = useState('');
   const [adminUser, setAdminUser] = useState('');
@@ -69,7 +71,9 @@ export function WelcomeGate({ onEnter }: { onEnter: (role: 'common' | 'admin') =
     }
     window.localStorage.removeItem('bigodemon_admin');
     window.localStorage.removeItem('bigodemon_entered');
+    document.cookie = 'bigodedex_admin=; path=/; max-age=0; SameSite=Lax';
     window.dispatchEvent(new Event('bigodemon-auth-change'));
+    router.refresh();
     onEnter('common');
   };
 
@@ -79,7 +83,9 @@ export function WelcomeGate({ onEnter }: { onEnter: (role: 'common' | 'admin') =
       setError(null);
       window.localStorage.setItem('bigodemon_admin', '1');
       window.localStorage.removeItem('bigodemon_entered');
+      document.cookie = 'bigodedex_admin=1; path=/; max-age=86400; SameSite=Lax';
       window.dispatchEvent(new Event('bigodemon-auth-change'));
+      router.refresh();
       onEnter('admin');
     } else {
       setError('Login ou senha de administrador incorretos.');

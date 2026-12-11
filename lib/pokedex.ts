@@ -1,0 +1,802 @@
+import { typeInfo } from '@/lib/tipos';
+
+const POKEDEX_TOTAL = 1025;
+
+export interface PokemonStatEntry {
+  name: string;
+  label: string;
+  value: number;
+  effort: number;
+}
+
+export interface PokemonAbilityEntry {
+  name: string;
+  label: string;
+  isHidden: boolean;
+  description: string;
+}
+
+export interface PokemonMoveEntry {
+  name: string;
+  label: string;
+  method: 'level-up' | 'machine' | 'egg' | 'tutor' | 'other';
+  level: number;
+  type: string | null;
+  damageClass: string | null;
+  power: number | null;
+  accuracy: number | null;
+}
+
+export interface PokemonVarietyEntry {
+  id: number;
+  name: string;
+  label: string;
+  isDefault: boolean;
+  sprite: string;
+}
+
+export interface EvolutionNode {
+  id: number;
+  name: string;
+  label: string;
+  sprite: string;
+  conditionText: string | null;
+}
+
+export interface TypeEffectiveness {
+  weak4x: string[];
+  weak2x: string[];
+  resist05x: string[];
+  resist025x: string[];
+  immune0x: string[];
+}
+
+export interface DexFlavorVersion {
+  version: string;
+  text: string;
+}
+
+export interface BulbapediaSections {
+  articleUrl: string;
+  biology: string | null;
+  origin: string | null;
+  trivia: string | null;
+}
+
+export interface FullPokemonDexData {
+  id: number;
+  name: string;
+  label: string;
+  genus: string;
+  mainDescription: string;
+  flavorEntries: DexFlavorVersion[];
+  bulbapedia: BulbapediaSections;
+  spriteNormal: string;
+  spriteShiny: string;
+  artworkNormal: string;
+  artworkShiny: string;
+  heightMeters: string | null;
+  weightKg: string | null;
+  captureRate: number | null;
+  baseHappiness: number | null;
+  baseExp: number | null;
+  hatchSteps: number | null;
+  genderRate: number | null; // -1 = sem gênero, 0..8 = oitavos de fêmea
+  growthRate: string | null;
+  habitat: string | null;
+  generation: string | null;
+  isLegendary: boolean;
+  isMythical: boolean;
+  eggGroups: string[];
+  types: string[];
+  stats: PokemonStatEntry[];
+  totalStats: number;
+  abilities: PokemonAbilityEntry[];
+  effectiveness: TypeEffectiveness;
+  evolutionChain: EvolutionNode[];
+  varieties: PokemonVarietyEntry[];
+  referenceVersionGroup: string | null;
+  levelUpMoves: PokemonMoveEntry[];
+  machineMoves: PokemonMoveEntry[];
+  eggMoves: PokemonMoveEntry[];
+}
+
+const STAT_LABELS: Record<string, string> = {
+  hp: 'HP',
+  attack: 'Ataque',
+  defense: 'Defesa',
+  'special-attack': 'Ataque Esp.',
+  'special-defense': 'Defesa Esp.',
+  speed: 'Velocidade',
+};
+
+const EGG_GROUP_PT: Record<string, string> = {
+  monster: 'Monstro',
+  water1: 'Água 1',
+  water2: 'Água 2',
+  water3: 'Água 3',
+  bug: 'Inseto',
+  flying: 'Voador',
+  ground: 'Campo',
+  fairy: 'Fada',
+  plant: 'Planta',
+  humanshape: 'Humanoide',
+  mineral: 'Mineral',
+  indeterminate: 'Amorfo',
+  ditto: 'Ditto',
+  dragon: 'Dragão',
+  'no-eggs': 'Desconhecido (Não cruza)',
+};
+
+const GROWTH_RATE_PT: Record<string, string> = {
+  slow: 'Lento (1.250.000 EXP)',
+  medium: 'Médio (1.000.000 EXP)',
+  fast: 'Rápido (800.000 EXP)',
+  'medium-slow': 'Médio-Lento (1.059.860 EXP)',
+  'slow-then-very-fast': 'Errático (600.000 EXP)',
+  'fast-then-very-slow': 'Flutuante (1.640.000 EXP)',
+};
+
+const HABITAT_PT: Record<string, string> = {
+  cave: 'Caverna',
+  forest: 'Floresta',
+  grassland: 'Campina / Pradaria',
+  mountain: 'Montanha',
+  rare: 'Raro / Desconhecido',
+  'rough-terrain': 'Terreno Acidentado',
+  sea: 'Mar / Oceano',
+  urban: 'Urbano',
+  'waters-edge': 'Beira d’água',
+};
+
+const VERSION_LABELS: Record<string, string> = {
+  red: 'Red',
+  blue: 'Blue',
+  yellow: 'Yellow',
+  gold: 'Gold',
+  silver: 'Silver',
+  crystal: 'Crystal',
+  ruby: 'Ruby',
+  sapphire: 'Sapphire',
+  emerald: 'Emerald',
+  firered: 'FireRed',
+  leafgreen: 'LeafGreen',
+  diamond: 'Diamond',
+  pearl: 'Pearl',
+  platinum: 'Platinum',
+  heartgold: 'HeartGold',
+  soulsilver: 'SoulSilver',
+  black: 'Black',
+  white: 'White',
+  'black-2': 'Black 2',
+  'white-2': 'White 2',
+  x: 'X',
+  y: 'Y',
+  'omega-ruby': 'Omega Ruby',
+  'alpha-sapphire': 'Alpha Sapphire',
+  sun: 'Sun',
+  moon: 'Moon',
+  'ultra-sun': 'Ultra Sun',
+  'ultra-moon': 'Ultra Moon',
+  sword: 'Sword',
+  shield: 'Shield',
+  'legends-arceus': 'Legends: Arceus',
+  scarlet: 'Scarlet',
+  violet: 'Violet',
+};
+
+const VERSION_PRIORITY = [
+  'scarlet-violet',
+  'the-teal-mask',
+  'the-indigo-disk',
+  'sword-shield',
+  'legends-arceus',
+  'brilliant-diamond-shining-pearl',
+  'ultra-sun-ultra-moon',
+  'sun-moon',
+  'omega-ruby-alpha-sapphire',
+  'x-y',
+];
+
+function titleFromSlug(slug: string): string {
+  return slug
+    .split('-')
+    .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : ''))
+    .join(' ');
+}
+
+function cleanText(raw: string): string {
+  return raw.replace(/[\n\f\r\u00ad]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function extractIdFromUrl(url: string): number | null {
+  const match = url.match(/\/(\d+)\/?$/);
+  if (!match) return null;
+  const num = Number(match[1]);
+  return Number.isInteger(num) && num >= 1 ? num : null;
+}
+
+function spriteFromId(id: number, shiny = false): string {
+  const base = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon';
+  return shiny ? `${base}/shiny/${id}.png` : `${base}/${id}.png`;
+}
+
+function artworkFromId(id: number, shiny = false): string {
+  const base =
+    'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork';
+  return shiny ? `${base}/shiny/${id}.png` : `${base}/${id}.png`;
+}
+
+/** Traduz texto em inglês para PT-BR usando endpoint público com cache longo; faz fallback seguro se falhar. */
+async function translateToPt(text: string): Promise<string> {
+  const clean = cleanText(text);
+  if (!clean) return '';
+  try {
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t&q=${encodeURIComponent(
+      clean.slice(0, 1400)
+    )}`;
+    const res = await fetch(url, { next: { revalidate: 604800 } });
+    if (!res.ok) return clean;
+    const data = (await res.json()) as unknown[];
+    if (!Array.isArray(data) || !Array.isArray(data[0])) return clean;
+    const translated = (data[0] as unknown[])
+      .map((chunk) => (Array.isArray(chunk) && typeof chunk[0] === 'string' ? chunk[0] : ''))
+      .join('');
+    return translated.trim() || clean;
+  } catch {
+    return clean;
+  }
+}
+
+function stripWikiMarkup(raw: string): string {
+  return raw
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, '')
+    .replace(/<ref[^/]*\/>/gi, '')
+    .replace(/\{\{p\|([^|}]+)(?:\|[^}]*)?\}\}/gi, '$1')
+    .replace(/\{\{m\|([^|}]+)(?:\|[^}]*)?\}\}/gi, '$1')
+    .replace(/\{\{a\|([^|}]+)(?:\|[^}]*)?\}\}/gi, '$1')
+    .replace(/\{\{t\|([^|}]+)(?:\|[^}]*)?\}\}/gi, '$1')
+    .replace(/\{\{type\|([^|}]+)(?:\|[^}]*)?\}\}/gi, '$1')
+    .replace(/\{\{[^{}]*\}\}/g, '')
+    .replace(/\[\[(?:[^|\]]+\|)?([^\]]+)\]\]/g, '$1')
+    .replace(/'''?/g, '')
+    .replace(/^\*+\s*/gm, '• ')
+    .replace(/\n{2,}/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractWikiSection(wikitext: string, sectionNames: string[]): string | null {
+  for (const sec of sectionNames) {
+    const regex = new RegExp(`==+\\s*${sec}\\s*==+([\\s\\S]*?)(?:\\n==+[^=]|$)`, 'i');
+    const match = wikitext.match(regex);
+    if (match && match[1]) {
+      const cleaned = stripWikiMarkup(match[1]);
+      if (cleaned.length > 25) {
+        return cleaned.slice(0, 950) + (cleaned.length > 950 ? '...' : '');
+      }
+    }
+  }
+  return null;
+}
+
+async function fetchBulbapediaInfo(englishName: string): Promise<BulbapediaSections> {
+  const pageTitle = `${englishName.replace(/\s+/g, '_')}_(Pokémon)`;
+  const articleUrl = `https://bulbapedia.bulbagarden.net/wiki/${encodeURIComponent(pageTitle)}`;
+
+  try {
+    const apiUrl = `https://bulbapedia.bulbagarden.net/w/api.php?action=parse&format=json&page=${encodeURIComponent(
+      pageTitle
+    )}&prop=wikitext&redirects=1`;
+
+    const res = await fetch(apiUrl, {
+      headers: {
+        'User-Agent': 'BigodedexCobblemon/1.0 (https://github.com/cobblemon)',
+      },
+      next: { revalidate: 604800 },
+    });
+
+    if (!res.ok) return { articleUrl, biology: null, origin: null, trivia: null };
+    const json = (await res.json()) as { parse?: { wikitext?: { '*'?: string } } };
+    const wikitext = json.parse?.wikitext?.['*'];
+    if (!wikitext) return { articleUrl, biology: null, origin: null, trivia: null };
+
+    const rawBio = extractWikiSection(wikitext, ['Biology']);
+    const rawOrigin = extractWikiSection(wikitext, ['Origin', 'Name origin']);
+    const rawTrivia = extractWikiSection(wikitext, ['Trivia']);
+
+    const [biology, origin, trivia] = await Promise.all([
+      rawBio ? translateToPt(rawBio) : Promise.resolve(null),
+      rawOrigin ? translateToPt(rawOrigin) : Promise.resolve(null),
+      rawTrivia ? translateToPt(rawTrivia) : Promise.resolve(null),
+    ]);
+
+    return { articleUrl, biology, origin, trivia };
+  } catch {
+    return { articleUrl, biology: null, origin: null, trivia: null };
+  }
+}
+
+interface PokeApiTypeRelations {
+  double_damage_from?: { name: string }[];
+  half_damage_from?: { name: string }[];
+  no_damage_from?: { name: string }[];
+}
+
+async function computeEffectiveness(types: string[]): Promise<TypeEffectiveness> {
+  const multipliers = new Map<string, number>();
+
+  await Promise.all(
+    types.map(async (t) => {
+      try {
+        const res = await fetch(`https://pokeapi.co/api/v2/type/${t}`, {
+          next: { revalidate: 86400 },
+        });
+        if (!res.ok) return;
+        const json = (await res.json()) as { damage_relations?: PokeApiTypeRelations };
+        const rel = json.damage_relations;
+
+        for (const d of rel?.double_damage_from ?? []) {
+          multipliers.set(d.name, (multipliers.get(d.name) ?? 1) * 2);
+        }
+        for (const h of rel?.half_damage_from ?? []) {
+          multipliers.set(h.name, (multipliers.get(h.name) ?? 1) * 0.5);
+        }
+        for (const n of rel?.no_damage_from ?? []) {
+          multipliers.set(n.name, 0);
+        }
+      } catch {
+        // ignora falha de tipo individual
+      }
+    })
+  );
+
+  const weak4x: string[] = [];
+  const weak2x: string[] = [];
+  const resist05x: string[] = [];
+  const resist025x: string[] = [];
+  const immune0x: string[] = [];
+
+  for (const [atkType, mult] of multipliers.entries()) {
+    if (mult === 0) immune0x.push(atkType);
+    else if (mult >= 4) weak4x.push(atkType);
+    else if (mult > 1) weak2x.push(atkType);
+    else if (mult <= 0.25) resist025x.push(atkType);
+    else if (mult < 1) resist05x.push(atkType);
+  }
+
+  return { weak4x, weak2x, resist05x, resist025x, immune0x };
+}
+
+interface EvolutionDetail {
+  min_level?: number | null;
+  trigger?: { name?: string } | null;
+  item?: { name?: string } | null;
+  held_item?: { name?: string } | null;
+  min_happiness?: number | null;
+  time_of_day?: string | null;
+  known_move?: { name?: string } | null;
+}
+
+interface ChainLink {
+  species: { name: string; url: string };
+  evolution_details?: EvolutionDetail[];
+  evolves_to: ChainLink[];
+}
+
+function formatEvolutionConditionPt(details?: EvolutionDetail[]): string | null {
+  const d = details?.[0];
+  if (!d) return null;
+  const parts: string[] = [];
+  if (d.min_level) parts.push(`Nível ${d.min_level}`);
+  if (d.item?.name) parts.push(`Usar ${titleFromSlug(d.item.name)}`);
+  if (d.held_item?.name) parts.push(`Segurando ${titleFromSlug(d.held_item.name)}`);
+  if (d.min_happiness) parts.push(`Amizade (${d.min_happiness}+)`);
+  if (d.known_move?.name) parts.push(`Sabendo ${titleFromSlug(d.known_move.name)}`);
+  if (d.time_of_day === 'day') parts.push('Durante o dia');
+  if (d.time_of_day === 'night') parts.push('À noite');
+  if (parts.length === 0 && d.trigger?.name) {
+    if (d.trigger.name === 'trade') parts.push('Troca');
+    else if (d.trigger.name === 'use-item') parts.push('Item especial');
+    else parts.push(titleFromSlug(d.trigger.name));
+  }
+  return parts.length > 0 ? parts.join(' • ') : null;
+}
+
+async function fetchEvolutionChain(chainUrl?: string | null): Promise<EvolutionNode[]> {
+  if (!chainUrl) return [];
+  try {
+    const res = await fetch(chainUrl, { next: { revalidate: 86400 } });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { chain?: ChainLink };
+    if (!data.chain) return [];
+
+    const nodes: EvolutionNode[] = [];
+    const walk = (link: ChainLink, detailFromParent?: EvolutionDetail[]) => {
+      const id = extractIdFromUrl(link.species.url);
+      if (id && id <= POKEDEX_TOTAL) {
+        nodes.push({
+          id,
+          name: link.species.name,
+          label: titleFromSlug(link.species.name),
+          sprite: spriteFromId(id, false),
+          conditionText: formatEvolutionConditionPt(detailFromParent),
+        });
+      }
+      for (const next of link.evolves_to ?? []) {
+        walk(next, next.evolution_details);
+      }
+    };
+
+    walk(data.chain);
+    return nodes;
+  } catch {
+    return [];
+  }
+}
+
+async function fetchAbilityDetails(
+  rawAbilities: { is_hidden: boolean; ability: { name: string; url: string } }[]
+): Promise<PokemonAbilityEntry[]> {
+  return Promise.all(
+    rawAbilities.map(async (item) => {
+      let description = '';
+      try {
+        const res = await fetch(item.ability.url, { next: { revalidate: 604800 } });
+        if (res.ok) {
+          const json = await res.json();
+          const ptFlavor = Array.isArray(json.flavor_text_entries)
+            ? [...json.flavor_text_entries]
+                .reverse()
+                .find((f: { language?: { name?: string } }) =>
+                  ['pt-BR', 'pt'].includes(f.language?.name ?? '')
+                )
+            : null;
+          const enEffect = Array.isArray(json.effect_entries)
+            ? json.effect_entries.find(
+                (e: { language?: { name?: string } }) => e.language?.name === 'en'
+              )
+            : null;
+          const enFlavor = Array.isArray(json.flavor_text_entries)
+            ? [...json.flavor_text_entries]
+                .reverse()
+                .find((f: { language?: { name?: string } }) => f.language?.name === 'en')
+            : null;
+
+          if (ptFlavor?.flavor_text) {
+            description = cleanText(ptFlavor.flavor_text);
+          } else if (enEffect?.short_effect || enFlavor?.flavor_text) {
+            description = await translateToPt(enEffect?.short_effect ?? enFlavor?.flavor_text);
+          }
+        }
+      } catch {
+        // ignora falha de habilidade individual
+      }
+
+      return {
+        name: item.ability.name,
+        label: titleFromSlug(item.ability.name),
+        isHidden: Boolean(item.is_hidden),
+        description: description || 'Sem descrição detalhada disponível.',
+      };
+    })
+  );
+}
+
+interface RawMoveVersionDetail {
+  level_learned_at: number;
+  move_learn_method: { name: string };
+  version_group?: { name: string };
+}
+
+interface RawMoveSlot {
+  move: { name: string; url: string };
+  version_group_details: RawMoveVersionDetail[];
+}
+
+function pickReferenceVersionGroup(rawMoves: RawMoveSlot[]): string | null {
+  const available = new Set<string>();
+  for (const m of rawMoves) {
+    for (const d of m.version_group_details ?? []) {
+      if (d.version_group?.name) available.add(d.version_group.name);
+    }
+  }
+
+  for (const vg of VERSION_PRIORITY) {
+    if (available.has(vg)) return vg;
+  }
+
+  const all = Array.from(available);
+  return all.length > 0 ? all[all.length - 1] : null;
+}
+
+async function buildMovesLists(rawMoves: RawMoveSlot[]) {
+  const refVersionGroup = pickReferenceVersionGroup(rawMoves);
+
+  const levelUpEntries: {
+    name: string;
+    url: string;
+    method: 'level-up';
+    level: number;
+  }[] = [];
+  const machineEntries: {
+    name: string;
+    url: string;
+    method: 'machine';
+    level: number;
+  }[] = [];
+  const eggEntries: {
+    name: string;
+    url: string;
+    method: 'egg';
+    level: number;
+  }[] = [];
+
+  for (const m of rawMoves) {
+    const details = Array.isArray(m.version_group_details) ? m.version_group_details : [];
+    const filtered = refVersionGroup
+      ? details.filter((d) => d.version_group?.name === refVersionGroup)
+      : details;
+
+    for (const d of filtered) {
+      const methodName = d.move_learn_method?.name;
+      if (methodName === 'level-up') {
+        levelUpEntries.push({
+          name: m.move.name,
+          url: m.move.url,
+          method: 'level-up',
+          level: Number(d.level_learned_at ?? 0),
+        });
+      } else if (methodName === 'machine') {
+        machineEntries.push({
+          name: m.move.name,
+          url: m.move.url,
+          method: 'machine',
+          level: 0,
+        });
+      } else if (methodName === 'egg') {
+        eggEntries.push({
+          name: m.move.name,
+          url: m.move.url,
+          method: 'egg',
+          level: 0,
+        });
+      }
+    }
+  }
+
+  const dedupeByName = <T extends { name: string; level: number }>(
+    list: T[],
+    isLevelUp: boolean
+  ): T[] => {
+    const map = new Map<string, T>();
+    for (const item of list) {
+      const existing = map.get(item.name);
+      if (!existing) {
+        map.set(item.name, item);
+      } else if (
+        isLevelUp &&
+        item.level > 0 &&
+        (existing.level === 0 || item.level < existing.level)
+      ) {
+        map.set(item.name, item);
+      }
+    }
+    return Array.from(map.values());
+  };
+
+  const levelUpSorted = dedupeByName(levelUpEntries, true).sort(
+    (a, b) => a.level - b.level || a.name.localeCompare(b.name)
+  );
+  const machineSorted = dedupeByName(machineEntries, false).sort((a, b) =>
+    a.name.localeCompare(b.name)
+  );
+  const eggSorted = dedupeByName(eggEntries, false).sort((a, b) =>
+    a.name.localeCompare(b.name)
+  );
+
+  const uniqueUrls = Array.from(
+    new Set([...levelUpSorted, ...machineSorted, ...eggSorted].map((m) => m.url))
+  );
+  const metaMap = new Map<
+    string,
+    { type: string | null; damageClass: string | null; power: number | null; accuracy: number | null }
+  >();
+
+  await Promise.all(
+    uniqueUrls.map(async (url) => {
+      try {
+        const res = await fetch(url, { next: { revalidate: 604800 } });
+        if (!res.ok) return;
+        const j = await res.json();
+        metaMap.set(url, {
+          type: j.type?.name ?? null,
+          damageClass: j.damage_class?.name ?? null,
+          power: typeof j.power === 'number' ? j.power : null,
+          accuracy: typeof j.accuracy === 'number' ? j.accuracy : null,
+        });
+      } catch {
+        // ignora falha de move individual
+      }
+    })
+  );
+
+  const hydrate = <T extends PokemonMoveEntry['method']>(item: {
+    name: string;
+    url: string;
+    method: T;
+    level: number;
+  }): PokemonMoveEntry => {
+    const meta = metaMap.get(item.url);
+    return {
+      name: item.name,
+      label: titleFromSlug(item.name),
+      method: item.method,
+      level: item.level,
+      type: meta?.type ?? null,
+      damageClass: meta?.damageClass ?? null,
+      power: meta?.power ?? null,
+      accuracy: meta?.accuracy ?? null,
+    };
+  };
+
+  return {
+    referenceVersionGroup: refVersionGroup,
+    levelUpMoves: levelUpSorted.map(hydrate),
+    machineMoves: machineSorted.map(hydrate),
+    eggMoves: eggSorted.map(hydrate),
+  };
+}
+
+export async function getFullPokemonDexData(pokeId: number): Promise<FullPokemonDexData | null> {
+  if (!Number.isInteger(pokeId) || pokeId < 1 || pokeId > POKEDEX_TOTAL) return null;
+
+  const [pokeRes, speciesRes] = await Promise.all([
+    fetch(`https://pokeapi.co/api/v2/pokemon/${pokeId}`, { next: { revalidate: 86400 } }),
+    fetch(`https://pokeapi.co/api/v2/pokemon-species/${pokeId}`, { next: { revalidate: 86400 } }),
+  ]);
+
+  if (!pokeRes.ok) return null;
+
+  const poke = await pokeRes.json();
+  const species = speciesRes.ok ? await speciesRes.json() : null;
+
+  const slugName = String(poke.name ?? `pokemon-${pokeId}`);
+  const label = titleFromSlug(slugName);
+
+  const types: string[] = Array.isArray(poke.types)
+    ? poke.types
+        .slice()
+        .sort((a: { slot: number }, b: { slot: number }) => a.slot - b.slot)
+        .map((t: { type: { name: string } }) => t.type.name)
+    : [];
+
+  const stats: PokemonStatEntry[] = Array.isArray(poke.stats)
+    ? poke.stats.map((s: { base_stat: number; effort: number; stat: { name: string } }) => ({
+        name: s.stat.name,
+        label: STAT_LABELS[s.stat.name] ?? titleFromSlug(s.stat.name),
+        value: Number(s.base_stat ?? 0),
+        effort: Number(s.effort ?? 0),
+      }))
+    : [];
+
+  const totalStats = stats.reduce((acc, s) => acc + s.value, 0);
+
+  // Categoria / Gênero traduzido
+  const genera: { genus: string; language: { name: string } }[] = Array.isArray(species?.genera)
+    ? species.genera
+    : [];
+  const ptGenus = genera.find((g) => ['pt-BR', 'pt'].includes(g.language?.name ?? ''))?.genus;
+  const enGenus = genera.find((g) => g.language?.name === 'en')?.genus;
+  const genus = ptGenus ?? (enGenus ? await translateToPt(enGenus) : '');
+
+  // Entradas da Pokédex de múltiplas versões (priorizando PT e traduzindo EN)
+  const rawFlavors: {
+    flavor_text: string;
+    language: { name: string };
+    version?: { name?: string };
+  }[] = Array.isArray(species?.flavor_text_entries) ? species.flavor_text_entries : [];
+
+  const byVersion = new Map<string, { text: string; isPt: boolean }>();
+  for (const f of rawFlavors) {
+    const lang = f.language?.name ?? '';
+    const ver = f.version?.name ?? 'geral';
+    const isPt = lang === 'pt-BR' || lang === 'pt';
+    if (!isPt && lang !== 'en') continue;
+    const existing = byVersion.get(ver);
+    if (!existing || (!existing.isPt && isPt)) {
+      byVersion.set(ver, { text: cleanText(f.flavor_text), isPt });
+    }
+  }
+
+  const selectedVersions = Array.from(byVersion.entries()).slice(-6).reverse();
+  const flavorEntries: DexFlavorVersion[] = await Promise.all(
+    selectedVersions.map(async ([ver, entry]) => ({
+      version: VERSION_LABELS[ver] ?? titleFromSlug(ver),
+      text: entry.isPt ? entry.text : await translateToPt(entry.text),
+    }))
+  );
+
+  // Combina as descrições mais distintas para formar uma descrição rica em português
+  const uniqueTexts = Array.from(new Set(flavorEntries.map((f) => f.text)));
+  const mainDescription = uniqueTexts.slice(0, 3).join(' ');
+
+  const eggGroups: string[] = Array.isArray(species?.egg_groups)
+    ? species.egg_groups.map((eg: { name: string }) => EGG_GROUP_PT[eg.name] ?? titleFromSlug(eg.name))
+    : [];
+
+  const varieties: PokemonVarietyEntry[] = Array.isArray(species?.varieties)
+    ? species.varieties
+        .map((v: { is_default: boolean; pokemon: { name: string; url: string } }) => {
+          const vId = extractIdFromUrl(v.pokemon.url) ?? pokeId;
+          return {
+            id: vId,
+            name: v.pokemon.name,
+            label: titleFromSlug(v.pokemon.name),
+            isDefault: Boolean(v.is_default),
+            sprite: spriteFromId(vId, false),
+          };
+        })
+    : [];
+
+  const [abilities, effectiveness, evolutionChain, movesLists, bulbapedia] = await Promise.all([
+    fetchAbilityDetails(Array.isArray(poke.abilities) ? poke.abilities : []),
+    computeEffectiveness(types),
+    fetchEvolutionChain(species?.evolution_chain?.url),
+    buildMovesLists(Array.isArray(poke.moves) ? poke.moves : []),
+    fetchBulbapediaInfo(label),
+  ]);
+
+  const hatchCounter = typeof species?.hatch_counter === 'number' ? species.hatch_counter : null;
+  const growthSlug = species?.growth_rate?.name as string | undefined;
+  const habitatSlug = species?.habitat?.name as string | undefined;
+  const genSlug = species?.generation?.name as string | undefined;
+
+  return {
+    id: pokeId,
+    name: slugName,
+    label,
+    genus,
+    mainDescription,
+    flavorEntries,
+    bulbapedia,
+    spriteNormal: poke.sprites?.front_default || spriteFromId(pokeId, false),
+    spriteShiny: poke.sprites?.front_shiny || spriteFromId(pokeId, true),
+    artworkNormal:
+      poke.sprites?.other?.['official-artwork']?.front_default || artworkFromId(pokeId, false),
+    artworkShiny:
+      poke.sprites?.other?.['official-artwork']?.front_shiny || artworkFromId(pokeId, true),
+    heightMeters: typeof poke.height === 'number' ? (poke.height / 10).toFixed(1) : null,
+    weightKg: typeof poke.weight === 'number' ? (poke.weight / 10).toFixed(1) : null,
+    captureRate: typeof species?.capture_rate === 'number' ? species.capture_rate : null,
+    baseHappiness: typeof species?.base_happiness === 'number' ? species.base_happiness : null,
+    baseExp: typeof poke.base_experience === 'number' ? poke.base_experience : null,
+    hatchSteps: hatchCounter != null ? (hatchCounter + 1) * 255 : null,
+    genderRate: typeof species?.gender_rate === 'number' ? species.gender_rate : null,
+    growthRate: growthSlug ? GROWTH_RATE_PT[growthSlug] ?? titleFromSlug(growthSlug) : null,
+    habitat: habitatSlug ? HABITAT_PT[habitatSlug] ?? titleFromSlug(habitatSlug) : null,
+    generation: genSlug ? genSlug.replace('generation-', 'Geração ').toUpperCase() : null,
+    isLegendary: Boolean(species?.is_legendary),
+    isMythical: Boolean(species?.is_mythical),
+    eggGroups,
+    types,
+    stats,
+    totalStats,
+    abilities,
+    effectiveness,
+    evolutionChain,
+    varieties,
+    ...movesLists,
+  };
+}
+
+export function renderTypeBadgeProps(typeSlug: string) {
+  const info = typeInfo(typeSlug);
+  return {
+    label: info ? `${info.icon} ${info.name}` : titleFromSlug(typeSlug),
+    style: info
+      ? { background: info.bg, color: info.fg }
+      : { background: '#0D2232', color: '#E6F4F8', border: '1px solid #2C5A70' },
+  };
+}

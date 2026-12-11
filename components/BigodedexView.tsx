@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { PlayerAvatar } from '@/components/PlayerAvatar';
 import { POKEMON_TYPES, typeInfo } from '@/lib/tipos';
+import { getSupabaseReader } from '@/lib/supabase';
 import type { Dupla, RegisteredPlayer } from '@/lib/store';
 
 const TOTAL_DEX = 1025;
@@ -22,10 +23,41 @@ interface CommunityDexItem {
   types: string[];
   spriteUrl: string;
   registeredBy: RegisteredPlayer[];
+  capturedBy: RegisteredPlayer[];
   unlocked: boolean;
 }
 
 const KNOWN_TYPE_IDS = new Set(POKEMON_TYPES.map((t) => t.id.toLowerCase()));
+
+function PixelPokeballIcon({ title = 'Capturado' }: { title?: string }) {
+  return (
+    <span
+      title={title}
+      aria-label={title}
+      className="inline-flex items-center justify-center shrink-0"
+    >
+      <svg
+        width="14"
+        height="14"
+        viewBox="0 0 12 12"
+        shapeRendering="crispEdges"
+        className="pixelated block"
+      >
+        <rect x="4" y="0" width="4" height="1" fill="#E8473F" />
+        <rect x="2" y="1" width="8" height="1" fill="#E8473F" />
+        <rect x="1" y="2" width="10" height="1" fill="#E8473F" />
+        <rect x="0" y="3" width="12" height="2" fill="#E8473F" />
+        <rect x="0" y="5" width="12" height="1" fill="#0B1A26" />
+        <rect x="0" y="6" width="12" height="3" fill="#E6F4F8" />
+        <rect x="1" y="9" width="10" height="1" fill="#E6F4F8" />
+        <rect x="2" y="10" width="8" height="1" fill="#E6F4F8" />
+        <rect x="4" y="11" width="4" height="1" fill="#E6F4F8" />
+        <rect x="4" y="5" width="4" height="2" fill="#0B1A26" />
+        <rect x="5" y="5" width="2" height="2" fill="#FFFFFF" />
+      </svg>
+    </span>
+  );
+}
 
 function normalizeTypeId(rawType: string): string {
   const lower = rawType.trim().toLowerCase();
@@ -103,17 +135,62 @@ export function BigodedexView({
   players,
   duplas = [],
   catalog,
+  isAdmin = false,
 }: {
   players: RegisteredPlayer[];
   duplas?: Dupla[];
   catalog?: DexEntry[];
+  isAdmin?: boolean;
 }) {
   const [dexCatalog, setDexCatalog] = useState<DexEntry[]>(() => catalog ?? buildFallbackDex());
   const [loadingApi, setLoadingApi] = useState<boolean>(!catalog);
+  const [dbDexByPlayer, setDbDexByPlayer] = useState<Map<string, Set<number>>>(
+    () => new Map<string, Set<number>>()
+  );
+  const [dbCapturedByPlayer, setDbCapturedByPlayer] = useState<Map<string, Set<number>>>(
+    () => new Map<string, Set<number>>()
+  );
   const [search, setSearch] = useState('');
   const [onlyUnlocked, setOnlyUnlocked] = useState(false);
   const [typeFilter, setTypeFilter] = useState<string>('');
   const [selectedPlayerUuid, setSelectedPlayerUuid] = useState<string>('');
+
+  useEffect(() => {
+    let alive = true;
+
+    const loadCapturesFromEvents = async () => {
+      try {
+        const { data, error } = await getSupabaseReader()
+          .from('eventos')
+          .select('jogador_uuid, dex')
+          .eq('tipo', 'captura')
+          .not('dex', 'is', null);
+
+        if (error || !Array.isArray(data) || !alive) return;
+
+        const map = new Map<string, Set<number>>();
+        for (const row of data as { jogador_uuid?: string; dex?: number | null }[]) {
+          if (!row.jogador_uuid || typeof row.dex !== 'number') continue;
+          if (row.dex < 1 || row.dex > TOTAL_DEX) continue;
+          const set = map.get(row.jogador_uuid) ?? new Set<number>();
+          set.add(row.dex);
+          map.set(row.jogador_uuid, set);
+        }
+
+        if (alive) {
+          setDbDexByPlayer(map);
+          setDbCapturedByPlayer(map);
+        }
+      } catch {
+        // mantém fallback dos campos do player
+      }
+    };
+
+    loadCapturesFromEvents();
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (catalog) {
@@ -239,24 +316,44 @@ export function BigodedexView({
   const playerDexMap = useMemo(() => {
     const map = new Map<string, Set<number>>();
     for (const p of players) {
-      map.set(p.minecraft_uuid, extractPlayerDexIds(p));
+      const merged = new Set<number>(extractPlayerDexIds(p));
+      const fromDb = dbDexByPlayer.get(p.minecraft_uuid);
+      if (fromDb) {
+        for (const id of fromDb) merged.add(id);
+      }
+      map.set(p.minecraft_uuid, merged);
     }
     return map;
-  }, [players]);
+  }, [players, dbDexByPlayer]);
+
+  const playerCapturedMap = useMemo(() => {
+    const map = new Map<string, Set<number>>();
+    for (const p of players) {
+      const merged = new Set<number>();
+      const fromDb = dbCapturedByPlayer.get(p.minecraft_uuid);
+      if (fromDb) {
+        for (const id of fromDb) merged.add(id);
+      }
+      map.set(p.minecraft_uuid, merged);
+    }
+    return map;
+  }, [players, dbCapturedByPlayer]);
 
   const items = useMemo<CommunityDexItem[]>(() => {
     return dexCatalog.map((entry) => {
       const registeredBy = players.filter((p) => playerDexMap.get(p.minecraft_uuid)?.has(entry.id));
+      const capturedBy = players.filter((p) => playerCapturedMap.get(p.minecraft_uuid)?.has(entry.id));
       return {
         id: entry.id,
         name: entry.name,
         types: (entry.types ?? []).map(normalizeTypeId),
         spriteUrl: getSprite(entry.id, entry.spriteUrl),
         registeredBy,
+        capturedBy,
         unlocked: registeredBy.length > 0,
       };
     });
-  }, [dexCatalog, players, playerDexMap]);
+  }, [dexCatalog, players, playerDexMap, playerCapturedMap]);
 
   const totalUnlocked = useMemo(() => items.filter((i) => i.unlocked).length, [items]);
   const completionPct = items.length > 0 ? Math.round((totalUnlocked / items.length) * 100) : 0;
@@ -297,6 +394,11 @@ export function BigodedexView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {isAdmin && (
+            <span className="font-pixel text-[10px] px-2.5 py-1.5 bg-[#102E22] border-2 border-[#5DBE62] text-[#9BE7A8]">
+              ADMIN: TODAS AS PÁGINAS LIBERADAS
+            </span>
+          )}
           {loadingApi && (
             <span className="font-pixel text-[10px] px-2.5 py-1.5 bg-[#0D2232] border-2 border-[#2C5A70] text-[#F2C94C]">
               CARREGANDO TIPOS...
@@ -404,20 +506,32 @@ export function BigodedexView({
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
           {filtered.map((item) => {
+            const canOpen = item.unlocked || isAdmin;
+            const isCaptured = item.capturedBy.length > 0;
+
             const cardBody = (
               <>
                 <div className="flex items-center justify-between gap-1">
-                  <span className="font-pixel text-[10px] text-[#8FB3C2]">
-                    #{String(item.id).padStart(4, '0')}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-pixel text-[10px] text-[#8FB3C2]">
+                      #{String(item.id).padStart(4, '0')}
+                    </span>
+                    {isCaptured && (
+                      <PixelPokeballIcon
+                        title={`Capturado por: ${item.capturedBy.map((p) => p.username).join(', ')}`}
+                      />
+                    )}
+                  </div>
                   <span
                     className={`font-pixel text-[9px] px-1.5 py-0.5 ${
                       item.unlocked
                         ? 'bg-[#0E2A20] text-[#9BE7A8] border border-[#2E6A45]'
-                        : 'bg-[#0D2232] text-[#8FB3C2] border border-[#2C5A70]'
+                        : isAdmin
+                          ? 'bg-[#102E22] text-[#9BE7A8] border border-[#5DBE62]'
+                          : 'bg-[#0D2232] text-[#8FB3C2] border border-[#2C5A70]'
                     }`}
                   >
-                    {item.unlocked ? 'REGISTRADO' : 'PENDENTE'}
+                    {item.unlocked ? 'REGISTRADO' : isAdmin ? 'ADMIN' : 'PENDENTE'}
                   </span>
                 </div>
 
@@ -426,7 +540,7 @@ export function BigodedexView({
                     src={item.spriteUrl}
                     alt={item.name}
                     className={`w-16 h-16 object-contain pixelated ${
-                      item.unlocked ? '' : 'brightness-0 invert opacity-25'
+                      item.unlocked || isAdmin ? '' : 'brightness-0 invert opacity-25'
                     }`}
                     loading="lazy"
                   />
@@ -477,19 +591,23 @@ export function BigodedexView({
                     </div>
                   ) : (
                     <div className="text-[11px] text-[#8FB3C2] text-center">
-                      Ainda não registrado
+                      {isAdmin ? 'Abrir página (Admin)' : 'Ainda não registrado'}
                     </div>
                   )}
                 </div>
               </>
             );
 
-            if (item.unlocked) {
+            if (canOpen) {
               return (
                 <Link
                   key={item.id}
                   href={`/dex/${item.id}`}
-                  className="px-card p-3 flex flex-col justify-between gap-2.5 border-[#5DBE62] hover:border-[#F2C94C] transition no-underline"
+                  className={`px-card p-3 flex flex-col justify-between gap-2.5 transition no-underline ${
+                    item.unlocked
+                      ? 'border-[#5DBE62] hover:border-[#F2C94C]'
+                      : 'border-[#2C5A70] hover:border-[#F2C94C]'
+                  }`}
                 >
                   {cardBody}
                 </Link>
