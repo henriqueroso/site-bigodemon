@@ -45,6 +45,10 @@ export default async function HomePage({
   const allPlayers = await getAllPlayers();
   const duplas = isDraftTab ? await getDuplas() : [];
 
+  const skinByName = new Map(
+    allPlayers.map((p) => [p.username.toLowerCase(), p.skinUrl] as const)
+  );
+
   const champion = ranking[0] ?? null;
   const runnersUp = ranking.slice(1, 3);
   const maxScore = ranking[0]?.total || 1;
@@ -335,6 +339,7 @@ export default async function HomePage({
                           <div className="w-12 h-12 rounded-lg bg-[#091c2e] border border-sky-400/25 flex items-center justify-center shrink-0 overflow-hidden p-0.5">
                             <PlayerAvatar
                               username={avatarTarget}
+                              skinUrl={skinByName.get(avatarTarget.toLowerCase())}
                               size={24}
                               variant="body"
                               pixelated

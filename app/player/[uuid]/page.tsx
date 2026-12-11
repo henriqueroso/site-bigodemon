@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { PlayerAvatar } from '@/components/PlayerAvatar';
 import {
   CATEGORIES,
+  getAllPlayers,
   getPlayerProfile,
   getPokemonSpriteUrl,
 } from '@/lib/store';
@@ -16,6 +17,9 @@ export default async function PlayerProfilePage({
 }) {
   const { uuid } = await params;
   const profile = await getPlayerProfile(uuid);
+  const skinByName = new Map(
+    (await getAllPlayers()).map((p) => [p.username.toLowerCase(), p.skinUrl] as const)
+  );
 
   if (!profile) {
     notFound();
@@ -125,6 +129,7 @@ export default async function PlayerProfilePage({
                       <div className="w-12 h-12 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0 overflow-hidden p-0.5">
                         <PlayerAvatar
                           username={avatarTarget}
+                          skinUrl={avatarTarget === profile.player.username ? profile.player.skinUrl : skinByName.get(avatarTarget.toLowerCase())}
                           size={24}
                           variant="body"
                           pixelated
