@@ -248,11 +248,53 @@ async function translateToPt(text: string): Promise<string> {
   }
 }
 
+/** Remove blocos [[File:...]], [[Image:...]] e [[Arquivo:...]] mesmo quando há [[links]] aninhados dentro da legenda. */
+function removeWikiFileBlocks(text: string): string {
+  let result = '';
+  let i = 0;
+
+  while (i < text.length) {
+    if (text[i] === '[' && text[i + 1] === '[') {
+      const prefix = text.slice(i + 2, i + 12).toLowerCase();
+      if (
+        prefix.startsWith('file:') ||
+        prefix.startsWith('image:') ||
+        prefix.startsWith('arquivo:') ||
+        prefix.startsWith('imagem:')
+      ) {
+        let depth = 0;
+        let j = i;
+        while (j < text.length) {
+          if (text[j] === '[' && text[j + 1] === '[') {
+            depth++;
+            j += 2;
+          } else if (text[j] === ']' && text[j + 1] === ']') {
+            depth--;
+            j += 2;
+            if (depth <= 0) break;
+          } else {
+            j++;
+          }
+        }
+        i = j;
+        continue;
+      }
+    }
+    result += text[i];
+    i++;
+  }
+
+  return result;
+}
+
 function stripWikiMarkup(raw: string): string {
-  return raw
+  const withoutFiles = removeWikiFileBlocks(raw);
+
+  return withoutFiles
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, '')
     .replace(/<ref[^/]*\/>/gi, '')
+    .replace(/<gallery[^>]*>[\s\S]*?<\/gallery>/gi, '')
     .replace(/\{\{p\|([^|}]+)(?:\|[^}]*)?\}\}/gi, '$1')
     .replace(/\{\{m\|([^|}]+)(?:\|[^}]*)?\}\}/gi, '$1')
     .replace(/\{\{a\|([^|}]+)(?:\|[^}]*)?\}\}/gi, '$1')
@@ -261,6 +303,7 @@ function stripWikiMarkup(raw: string): string {
     .replace(/\{\{[^{}]*\}\}/g, '')
     .replace(/\[\[(?:[^|\]]+\|)?([^\]]+)\]\]/g, '$1')
     .replace(/'''?/g, '')
+    .replace(/(?:thumb|thumbnail|frame|frameless|polegar|miniatura)\|(?:[^|\n]+\|)+[^.\n]+/gi, '')
     .replace(/^\*+\s*/gm, '• ')
     .replace(/\n{2,}/g, ' ')
     .replace(/\s+/g, ' ')
