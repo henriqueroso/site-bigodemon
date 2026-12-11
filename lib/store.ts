@@ -1,3 +1,5 @@
+import { getSupabaseAdmin, getSupabaseReader } from '@/lib/supabase';
+
 export type CategoryId =
   | 'capture'
   | 'shiny_capture'
@@ -6,7 +8,9 @@ export type CategoryId =
   | 'mythical_capture'
   | 'npc_win'
   | 'player_win'
-  | 'raid_den_win';
+  | 'wild_win'
+  | 'raid_den_win'
+  | 'badge';
 
 export interface CategoryMeta {
   id: CategoryId;
@@ -21,8 +25,10 @@ export const CATEGORIES: CategoryMeta[] = [
   { id: 'legendary_capture', label: 'Lendários', unit: 'lendários', icon: '🌟' },
   { id: 'ultra_beast_capture', label: 'Ultra Beasts', unit: 'UBs', icon: '🌀' },
   { id: 'mythical_capture', label: 'Míticos', unit: 'míticos', icon: '🔮' },
+  { id: 'badge', label: 'Insígnias', unit: 'insígnias', icon: '🏅' },
   { id: 'npc_win', label: 'Vitórias vs NPC', unit: 'vitórias', icon: '🧑‍🏫' },
   { id: 'player_win', label: 'Vitórias vs Players', unit: 'vitórias', icon: '⚔️' },
+  { id: 'wild_win', label: 'Vitórias vs Selvagens', unit: 'vitórias', icon: '🌿' },
   { id: 'raid_den_win', label: 'Raid Dens', unit: 'vitórias', icon: '🏟️' },
 ];
 
@@ -45,43 +51,140 @@ export interface StatEvent {
     shiny?: boolean;
     opponent?: string;
     denTier?: string;
+    badge?: string;
   };
   occurred_at: string;
 }
 
-interface MemoryDB {
-  players: Map<string, RegisteredPlayer>;
-  events: StatEvent[];
-  processedIds: Set<string>;
+// ---- Tabelas do Supabase (veja banco.sql) ----
+
+interface EventoRow {
+  id: number;
+  criado_em: string;
+  jogador_uuid: string;
+  jogador: string;
+  tipo: string;
+  pokemon: string | null;
+  nivel: number | null;
+  shiny: boolean;
+  oponente: string | null;
+  categoria: string | null;
+  insignia: string | null;
+  dex: number | null;
 }
 
-const globalForStore = globalThis as unknown as { cobblemonStore?: MemoryDB };
+interface RankingRow {
+  jogador_uuid: string;
+  jogador: string;
+  [coluna: string]: string | number;
+}
 
-function createInitialStore(): MemoryDB {
+interface JogadorRow {
+  uuid: string;
+  nome: string;
+  criado_em: string;
+}
+
+// Coluna da view "ranking" que alimenta cada categoria
+const RANKING_COLUMN: Record<CategoryId, string> = {
+  capture: 'capturas',
+  shiny_capture: 'shinies',
+  legendary_capture: 'lendarios',
+  ultra_beast_capture: 'ultraentes',
+  mythical_capture: 'miticos',
+  npc_win: 'vitorias_npc',
+  player_win: 'vitorias_pvp',
+  wild_win: 'vitorias_selvagem',
+  raid_den_win: 'vitorias_raid',
+  badge: 'insignias',
+};
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function rowToEvent(r: EventoRow): StatEvent {
+  let category: CategoryId;
+  switch (r.tipo) {
+    case 'captura':
+      category =
+        r.categoria === 'lendario'
+          ? 'legendary_capture'
+          : r.categoria === 'mitico'
+            ? 'mythical_capture'
+            : r.categoria === 'ultraente'
+              ? 'ultra_beast_capture'
+              : r.shiny
+                ? 'shiny_capture'
+                : 'capture';
+      break;
+    case 'vitoria_npc':
+      category = 'npc_win';
+      break;
+    case 'vitoria_pvp':
+      category = 'player_win';
+      break;
+    case 'vitoria_raid':
+      category = 'raid_den_win';
+      break;
+    case 'insignia':
+      category = 'badge';
+      break;
+    default:
+      category = 'wild_win';
+  }
+
   return {
-    players: new Map(),
-    events: [],
-    processedIds: new Set(),
+    event_id: String(r.id),
+    player_uuid: r.jogador_uuid,
+    username: r.jogador,
+    category,
+    amount: 1,
+    metadata: {
+      species: r.pokemon ?? undefined,
+      dex: r.dex ?? undefined,
+      level: r.nivel ?? undefined,
+      shiny: r.shiny || undefined,
+      opponent: r.oponente ?? undefined,
+      badge: r.insignia ?? undefined,
+    },
+    occurred_at: r.criado_em,
   };
 }
 
-const db = globalForStore.cobblemonStore ?? createInitialStore();
-if (process.env.NODE_ENV !== 'production') globalForStore.cobblemonStore = db;
-
-function generatePlayerUuid(username: string): string {
-  const slug = username
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, '')
-    .slice(0, 16);
-  const rand = Math.random().toString(36).slice(2, 8);
-  return `${slug || 'player'}-uuid-${rand}`;
+function rowToPlayer(r: JogadorRow): RegisteredPlayer {
+  return { minecraft_uuid: r.uuid, username: r.nome, createdAt: r.criado_em };
 }
 
+// ---- Players ----
+
 export async function getAllPlayers(): Promise<RegisteredPlayer[]> {
-  return Array.from(db.players.values()).sort((a, b) =>
+  const { data, error } = await getSupabaseReader()
+    .from('jogadores')
+    .select('uuid, nome, criado_em')
+    .order('nome', { ascending: true });
+  if (error) throw error;
+  return (data as JogadorRow[]).map(rowToPlayer).sort((a, b) =>
     a.username.localeCompare(b.username, 'pt-BR', { sensitivity: 'base' })
   );
+}
+
+function normalizeUuid(raw: string): string | null {
+  const hex = raw.trim().replace(/-/g, '').toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(hex)) return null;
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+async function lookupMojangUuid(username: string): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://api.mojang.com/users/profiles/minecraft/${encodeURIComponent(username)}`,
+      { cache: 'no-store' }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { id?: string };
+    return data.id ? normalizeUuid(data.id) : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function registerPlayerInStore(params: {
@@ -96,120 +199,136 @@ export async function registerPlayerInStore(params: {
     return { ok: false, error: 'Digite o nick do jogador no Minecraft.' };
   }
 
-  const existingByNick = Array.from(db.players.values()).find(
-    (p) => p.username.toLowerCase() === cleanUsername.toLowerCase()
-  );
+  const admin = getSupabaseAdmin();
 
-  if (existingByNick) {
+  const { data: sameName, error: nameErr } = await admin
+    .from('jogadores')
+    .select('uuid, nome, criado_em')
+    .ilike('nome', cleanUsername.replace(/[%_]/g, '\\$&'))
+    .limit(1);
+  if (nameErr) throw nameErr;
+  if (sameName && sameName.length > 0) {
     return {
       ok: false,
-      error: `O jogador "${existingByNick.username}" já está cadastrado.`,
+      error: `O jogador "${(sameName[0] as JogadorRow).nome}" já está cadastrado.`,
     };
   }
 
-  const cleanUuid = params.minecraftUuid?.trim() || generatePlayerUuid(cleanUsername);
-  const existingByUuid = db.players.get(cleanUuid);
+  // O UUID precisa ser o real do Minecraft, senão os eventos do mod não batem com o cadastro
+  let uuid: string | null = null;
+  if (params.minecraftUuid?.trim()) {
+    uuid = normalizeUuid(params.minecraftUuid);
+    if (!uuid) return { ok: false, error: 'UUID inválido. Use o formato do Minecraft (32 caracteres).' };
+  } else {
+    uuid = await lookupMojangUuid(cleanUsername);
+    if (!uuid) {
+      return {
+        ok: false,
+        error: `Não achei "${cleanUsername}" na Mojang. Confira o nick ou informe o UUID manualmente.`,
+      };
+    }
+  }
 
-  if (existingByUuid) {
+  const { data: sameUuid, error: uuidErr } = await admin
+    .from('jogadores')
+    .select('uuid, nome, criado_em')
+    .eq('uuid', uuid)
+    .limit(1);
+  if (uuidErr) throw uuidErr;
+  if (sameUuid && sameUuid.length > 0) {
     return {
       ok: false,
-      error: `O UUID "${cleanUuid}" já está em uso por "${existingByUuid.username}".`,
+      error: `O UUID "${uuid}" já está em uso por "${(sameUuid[0] as JogadorRow).nome}".`,
     };
   }
 
-  const newPlayer: RegisteredPlayer = {
-    minecraft_uuid: cleanUuid,
-    username: cleanUsername,
-    createdAt: new Date().toISOString(),
-  };
-
-  db.players.set(newPlayer.minecraft_uuid, newPlayer);
-  const players = await getAllPlayers();
+  const { data: inserted, error: insErr } = await admin
+    .from('jogadores')
+    .insert({ uuid, nome: cleanUsername })
+    .select('uuid, nome, criado_em')
+    .single();
+  if (insErr) throw insErr;
 
   return {
     ok: true,
-    player: newPlayer,
-    players,
+    player: rowToPlayer(inserted as JogadorRow),
+    players: await getAllPlayers(),
   };
 }
 
 export async function removePlayerFromStore(
   minecraftUuid: string
 ): Promise<RegisteredPlayer[]> {
-  db.players.delete(minecraftUuid);
+  // Remove só o cadastro: o histórico de eventos é mantido
+  const { error } = await getSupabaseAdmin()
+    .from('jogadores')
+    .delete()
+    .eq('uuid', minecraftUuid);
+  if (error) throw error;
   return getAllPlayers();
 }
 
-export function recordEvent(event: StatEvent) {
-  if (db.processedIds.has(event.event_id)) {
-    return { duplicated: true };
-  }
+// ---- Rankings, feed e perfil ----
 
-  db.players.set(event.player_uuid, {
-    minecraft_uuid: event.player_uuid,
-    username: event.username,
-    createdAt: db.players.get(event.player_uuid)?.createdAt ?? event.occurred_at,
-  });
+export async function getRanking(category: CategoryId) {
+  const column = RANKING_COLUMN[category];
+  const { data, error } = await getSupabaseReader().from('ranking').select('*');
+  if (error) throw error;
 
-  db.events.unshift(event);
-  db.processedIds.add(event.event_id);
-
-  // Se capturou shiny, lendário, ultra beast ou mítico, também conta em capturas gerais
-  const isSpecialCapture =
-    event.category === 'shiny_capture' ||
-    event.category === 'legendary_capture' ||
-    event.category === 'ultra_beast_capture' ||
-    event.category === 'mythical_capture';
-
-  if (isSpecialCapture) {
-    db.events.unshift({
-      ...event,
-      event_id: `${event.event_id}-auto-capture`,
-      category: 'capture',
-    });
-  }
-
-  return { duplicated: false };
-}
-
-export function getRanking(category: CategoryId) {
-  const totals = new Map<string, number>();
-
-  for (const ev of db.events) {
-    if (ev.category === category) {
-      totals.set(ev.player_uuid, (totals.get(ev.player_uuid) ?? 0) + ev.amount);
-    }
-  }
-
-  return Array.from(totals.entries())
-    .map(([uuid, total]) => ({
-      player: db.players.get(uuid) ?? { minecraft_uuid: uuid, username: 'Desconhecido' },
-      total,
+  return (data as RankingRow[])
+    .map((row) => ({
+      player: {
+        minecraft_uuid: row.jogador_uuid,
+        username: row.jogador,
+      } as RegisteredPlayer,
+      total: Number(row[column] ?? 0),
     }))
+    .filter((r) => r.total > 0)
     .sort((a, b) => b.total - a.total);
 }
 
-export function getRecentEvents(limit = 12) {
-  return db.events.slice(0, limit);
+export async function getRecentEvents(limit = 12): Promise<StatEvent[]> {
+  const { data, error } = await getSupabaseReader()
+    .from('eventos')
+    .select('*')
+    .order('criado_em', { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data as EventoRow[]).map(rowToEvent);
 }
 
-export function getPlayerProfile(uuid: string) {
-  const player = db.players.get(uuid);
-  if (!player) return null;
+export async function getPlayerProfile(uuid: string) {
+  if (!UUID_RE.test(uuid)) return null;
+  const db = getSupabaseReader();
 
-  const playerEvents = db.events.filter((e) => e.player_uuid === uuid);
+  const [{ data: jog, error: e1 }, { data: rank, error: e2 }, { data: evs, error: e3 }] =
+    await Promise.all([
+      db.from('jogadores').select('uuid, nome, criado_em').eq('uuid', uuid).maybeSingle(),
+      db.from('ranking').select('*').eq('jogador_uuid', uuid).maybeSingle(),
+      db
+        .from('eventos')
+        .select('*')
+        .eq('jogador_uuid', uuid)
+        .order('criado_em', { ascending: false })
+        .limit(20),
+    ]);
+  if (e1 || e2 || e3) throw e1 ?? e2 ?? e3;
+
+  if (!jog && !rank) return null;
+
+  const player: RegisteredPlayer = jog
+    ? rowToPlayer(jog as JogadorRow)
+    : { minecraft_uuid: uuid, username: (rank as RankingRow).jogador };
+
   const stats: Record<string, number> = {};
-
   for (const cat of CATEGORIES) {
-    stats[cat.id] = playerEvents
-      .filter((e) => e.category === cat.id)
-      .reduce((acc, cur) => acc + cur.amount, 0);
+    stats[cat.id] = rank ? Number((rank as RankingRow)[RANKING_COLUMN[cat.id]] ?? 0) : 0;
   }
 
   return {
     player,
     stats,
-    recentEvents: playerEvents.slice(0, 20),
+    recentEvents: (evs as EventoRow[]).map(rowToEvent),
   };
 }
 

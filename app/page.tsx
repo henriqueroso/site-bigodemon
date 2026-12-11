@@ -21,7 +21,9 @@ const CATEGORY_LABELS: Record<CategoryId, string> = {
   mythical_capture: 'capturou um Mítico',
   npc_win: 'venceu um NPC',
   player_win: 'venceu outro player',
+  wild_win: 'venceu um Pokémon selvagem',
   raid_den_win: 'venceu uma Raid Den',
+  badge: 'conquistou uma insígnia',
 };
 
 export default async function HomePage({
@@ -37,14 +39,14 @@ export default async function HomePage({
     : 'capture';
 
   const currentMeta = CATEGORIES.find((c) => c.id === activeCategory)!;
-  const ranking = getRanking(activeCategory);
-  const recentEvents = getRecentEvents(8);
+  const ranking = await getRanking(activeCategory);
+  const recentEvents = await getRecentEvents(8);
   const allPlayers = await getAllPlayers();
 
   const knownPlayers = Array.from(
     new Set([
       ...allPlayers.map((p) => p.username),
-      ...getRanking('capture').map((r) => r.player.username),
+      ...(await getRanking('capture')).map((r) => r.player.username),
       ...recentEvents.map((e) => e.username),
     ])
   );
@@ -370,6 +372,11 @@ export default async function HomePage({
                                 {ev.metadata.level
                                   ? ` • Lv.${ev.metadata.level}`
                                   : ''}
+                              </span>
+                            )}
+                            {ev.metadata.badge && (
+                              <span className="text-xs font-bold text-white">
+                                {ev.metadata.badge.replace(/_/g, ' ')}
                               </span>
                             )}
                             {ev.metadata.opponent && (

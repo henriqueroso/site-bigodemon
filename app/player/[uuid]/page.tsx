@@ -15,7 +15,7 @@ export default async function PlayerProfilePage({
   params: Promise<{ uuid: string }>;
 }) {
   const { uuid } = await params;
-  const profile = getPlayerProfile(uuid);
+  const profile = await getPlayerProfile(uuid);
 
   if (!profile) {
     notFound();
@@ -136,6 +136,7 @@ export default async function PlayerProfilePage({
                       <div className="flex items-center gap-2 flex-wrap">
                         <p className="text-sm font-bold text-slate-100">
                           {ev.metadata.species ??
+                            ev.metadata.badge?.replace(/_/g, ' ') ??
                             (ev.metadata.opponent
                               ? `vs ${ev.metadata.opponent}`
                               : ev.category)}
@@ -154,7 +155,10 @@ export default async function PlayerProfilePage({
                     </div>
                   </div>
                   <span className="text-xs text-slate-500 font-mono shrink-0 ml-3">
-                    {new Date(ev.occurred_at).toLocaleTimeString('pt-BR', {
+                    {new Date(ev.occurred_at).toLocaleString('pt-BR', {
+                      timeZone: 'America/Sao_Paulo',
+                      day: '2-digit',
+                      month: '2-digit',
                       hour: '2-digit',
                       minute: '2-digit',
                     })}
