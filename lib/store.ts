@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { POKEMON_TYPES } from '@/lib/tipos';
 import { getSupabaseAdmin, getSupabaseReader } from '@/lib/supabase';
 
 export type CategoryId =
@@ -412,4 +413,92 @@ export function getPokemonSpriteUrl(dex?: number, shiny?: boolean): string | nul
 
   const base = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon';
   return shiny ? `${base}/shiny/${dex}.png` : `${base}/${dex}.png`;
+}
+
+
+// ---- Duplas ----
+
+export interface Dupla {
+  id: number;
+  nome: string;
+  players: [RegisteredPlayer, RegisteredPlayer];
+  tipos: [string | null, string | null];
+}
+
+interface DuplaRow {
+  id: number;
+  nome: string;
+  jogador1_uuid: string;
+  jogador2_uuid: string;
+  tipo1: string | null;
+  tipo2: string | null;
+}
+
+export async function getDuplas(): Promise<Dupla[]> {
+  const db = getSupabaseReader();
+  const [{ data: rows, error: e1 }, { data: jogs, error: e2 }] = await Promise.all([
+    db.from('duplas').select('id, nome, jogador1_uuid, jogador2_uuid, tipo1, tipo2').order('id'),
+    db.from('jogadores').select(JOGADOR_COLS),
+  ]);
+  if (e1 || e2) throw e1 ?? e2;
+  const byUuid = new Map((jogs as JogadorRow[]).map((j) => [j.uuid, rowToPlayer(j)]));
+  const out: Dupla[] = [];
+  for (const r of rows as DuplaRow[]) {
+    const p1 = byUuid.get(r.jogador1_uuid);
+    const p2 = byUuid.get(r.jogador2_uuid);
+    if (p1 && p2) out.push({ id: r.id, nome: r.nome, players: [p1, p2], tipos: [r.tipo1, r.tipo2] });
+  }
+  return out;
+}
+
+const TIPO_IDS = new Set(POKEMON_TYPES.map((t) => t.id));
+
+export async function createDupla(
+  uuid1: string,
+  uuid2: string,
+  nome?: string
+): Promise<{ ok: true; duplas: Dupla[] } | { ok: false; error: string }> {
+  if (!uuid1 || !uuid2) return { ok: false, error: 'Escolha os dois integrantes da dupla.' };
+  if (uuid1 === uuid2) return { ok: false, error: 'Os dois integrantes precisam ser diferentes.' };
+  const admin = getSupabaseAdmin();
+  const { data: jogs, error: je } = await admin.from('jogadores').select('uuid, nome').in('uuid', [uuid1, uuid2]);
+  if (je) throw je;
+  if (!jogs || jogs.length !== 2) return { ok: false, error: 'Player não encontrado no cadastro.' };
+  const { data: busy, error: be } = await admin
+    .from('duplas')
+    .select('id')
+    .or(`jogador1_uuid.in.(${uuid1},${uuid2}),jogador2_uuid.in.(${uuid1},${uuid2})`)
+    .limit(1);
+  if (be) throw be;
+  if (busy && busy.length > 0) return { ok: false, error: 'Um dos players já está em outra dupla.' };
+
+  const n1 = (jogs.find((j) => j.uuid === uuid1) as { nome: string }).nome;
+  const n2 = (jogs.find((j) => j.uuid === uuid2) as { nome: string }).nome;
+  const { error } = await admin.from('duplas').insert({
+    nome: nome?.trim() || `${n1} & ${n2}`,
+    jogador1_uuid: uuid1,
+    jogador2_uuid: uuid2,
+  });
+  if (error) throw error;
+  return { ok: true, duplas: await getDuplas() };
+}
+
+export async function setDuplaTipo(
+  id: number,
+  slot: 1 | 2,
+  tipo: string | null
+): Promise<{ ok: true; duplas: Dupla[] } | { ok: false; error: string }> {
+  if (tipo !== null && !TIPO_IDS.has(tipo)) return { ok: false, error: 'Tipo inválido.' };
+  const { error } = await getSupabaseAdmin()
+    .from('duplas')
+    .update(slot === 1 ? { tipo1: tipo } : { tipo2: tipo })
+    .eq('id', id);
+  if (error) throw error;
+  return { ok: true, duplas: await getDuplas() };
+}
+
+export async function deleteDupla(id: number): Promise<Dupla[]> {
+  const { error } = await getSupabaseAdmin().from('duplas').delete().eq('id', id);
+  if (error) throw error;
+  return getDuplas();
 }

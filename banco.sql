@@ -101,6 +101,8 @@ create table if not exists duplas (
   constraint duplas_jogador1_unico unique (jogador1_uuid),
   constraint duplas_jogador2_unico unique (jogador2_uuid)
 );
+alter table duplas add column if not exists tipo1 text; -- tipo do jogador 1
+alter table duplas add column if not exists tipo2 text; -- tipo do jogador 2
 alter table duplas enable row level security;
 drop policy if exists "leitura publica" on duplas;
 create policy "leitura publica" on duplas for select to anon using (true);
@@ -132,3 +134,5 @@ begin
     where not exists (select 1 from duplas where jogador1_uuid in (ids[1], ids[2]) or jogador2_uuid in (ids[1], ids[2]));
   end loop;
 end $$;
+
+notify pgrst, 'reload schema';

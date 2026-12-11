@@ -1,11 +1,12 @@
 import Link from 'next/link';
-import { MonotypeDraft } from '@/components/MonotypeDraft';
+import { DuplasManager } from '@/components/DuplasManager';
 import { PlayerAvatar } from '@/components/PlayerAvatar';
 import { PlayerRegistry } from '@/components/PlayerRegistry';
 import {
   CATEGORIES,
   CategoryId,
   getAllPlayers,
+  getDuplas,
   getPokemonSpriteUrl,
   getRanking,
   getRecentEvents,
@@ -42,14 +43,7 @@ export default async function HomePage({
   const ranking = await getRanking(activeCategory);
   const recentEvents = await getRecentEvents(8);
   const allPlayers = await getAllPlayers();
-
-  const knownPlayers = Array.from(
-    new Set([
-      ...allPlayers.map((p) => p.username),
-      ...(await getRanking('capture')).map((r) => r.player.username),
-      ...recentEvents.map((e) => e.username),
-    ])
-  );
+  const duplas = isDraftTab ? await getDuplas() : [];
 
   const champion = ranking[0] ?? null;
   const runnersUp = ranking.slice(1, 3);
@@ -104,7 +98,7 @@ export default async function HomePage({
                   : 'bg-amber-500/15 text-amber-300 border-amber-400/40 hover:bg-amber-500/25'
               }`}
             >
-              {isDraftTab ? '← VOLTAR AO DEX' : '📦 DUPLAS & CAIXAS'}
+              {isDraftTab ? '← VOLTAR AO DEX' : '👥 DUPLAS & TIPOS'}
             </Link>
 
             <div className="hidden md:inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-sky-500/15 border border-sky-400/35 text-sky-300 font-pixel text-[10px]">
@@ -172,8 +166,8 @@ export default async function HomePage({
               }`}
             >
               <span className="flex items-center gap-2">
-                <span>📦</span>
-                <span>Sorteio Duplas &amp; Caixas</span>
+                <span>👥</span>
+                <span>Duplas &amp; Tipos</span>
               </span>
               <span className="font-pixel text-[10px]">GO</span>
             </Link>
@@ -185,7 +179,7 @@ export default async function HomePage({
           {isPlayersTab ? (
             <PlayerRegistry initialPlayers={allPlayers} />
           ) : isDraftTab ? (
-            <MonotypeDraft initialUsernames={knownPlayers} />
+            <DuplasManager initialDuplas={duplas} players={allPlayers} />
           ) : (
             <>
               {/* 1. Painel Destaque estilo Pokédex (Líder Atual + Vice/3º) */}
