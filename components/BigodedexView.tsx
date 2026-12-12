@@ -2,13 +2,14 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { PlayerAvatar } from '@/components/PlayerAvatar';
 import { POKEMON_TYPES, typeInfo } from '@/lib/tipos';
 import { getSupabaseReader } from '@/lib/supabase';
 import type { Dupla, RegisteredPlayer } from '@/lib/store';
 
 const TOTAL_DEX = 1025;
-const CACHE_KEY = 'bigodedex_1025_types_v1';
+const CACHE_KEY = 'bigodedex_1025_types_v2';
 
 export interface DexEntry {
   id: number;
@@ -28,6 +29,103 @@ interface CommunityDexItem {
 }
 
 const KNOWN_TYPE_IDS = new Set(POKEMON_TYPES.map((t) => t.id.toLowerCase()));
+
+const FORM_SUFFIXES = new Set([
+  'altered',
+  'amped',
+  'low key',
+  'origin',
+  'sky',
+  'land',
+  'therian',
+  'incarnate',
+  'aria',
+  'pirouette',
+  'standard',
+  'zen',
+  'galar',
+  'galarian',
+  'alola',
+  'alolan',
+  'hisui',
+  'hisuian',
+  'paldea',
+  'paldean',
+  'normal',
+  'attack',
+  'defense',
+  'speed',
+  'plant',
+  'sandy',
+  'trash',
+  'ordinary',
+  'resolute',
+  'blade',
+  'shield',
+  'average',
+  'small',
+  'large',
+  'super',
+  'baile',
+  'pom pom',
+  'pau',
+  'sensu',
+  'midday',
+  'midnight',
+  'dusk',
+  'solo',
+  'school',
+  'meteor',
+  'red meteor',
+  'orange meteor',
+  'yellow meteor',
+  'green meteor',
+  'blue meteor',
+  'indigo meteor',
+  'violet meteor',
+  'crowned',
+  'ice',
+  'shadow',
+  'single strike',
+  'rapid strike',
+  'full belly',
+  'hangry',
+  'hero',
+  'zero',
+  'curly',
+  'droopy',
+  'stretchy',
+  'roaming',
+  'chest',
+  'hearthflame',
+  'wellspring',
+  'cornerstone',
+  'terastal',
+  'stellar',
+  'disguised',
+  'busted',
+  'female',
+  'male',
+  '50',
+  '10',
+  'complete',
+  'confined',
+  'unbound',
+  'phony',
+  'antique',
+  'counterfeit',
+  'artisan',
+  'unremarkable',
+  'masterpiece',
+  'family of four',
+  'family of three',
+  'two segment',
+  'three segment',
+  'green plumage',
+  'blue plumage',
+  'yellow plumage',
+  'white plumage',
+]);
 
 function PixelPokeballIcon({ title = 'Capturado' }: { title?: string }) {
   return (
@@ -96,10 +194,29 @@ function buildFallbackDex(): DexEntry[] {
 }
 
 function formatPokemonName(rawName: string) {
-  return rawName
-    .split('-')
-    .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : ''))
+  const cleaned = rawName.replace(/[-_]+/g, ' ').trim();
+  if (!cleaned) return rawName;
+
+  const titled = cleaned
+    .split(/\s+/)
+    .map((part) => (part ? part[0].toUpperCase() + part.slice(1).toLowerCase() : ''))
     .join(' ');
+
+  if (titled === 'Ho Oh') return 'Ho-Oh';
+  if (titled === 'Porygon Z') return 'Porygon-Z';
+  if (titled === 'Jangmo O') return 'Jangmo-o';
+  if (titled === 'Hakamo O') return 'Hakamo-o';
+  if (titled === 'Kommo O') return 'Kommo-o';
+
+  const lower = titled.toLowerCase();
+  for (const suffix of FORM_SUFFIXES) {
+    const marker = ` ${suffix}`;
+    if (lower.endsWith(marker) && titled.length > marker.length) {
+      return titled.slice(0, titled.length - marker.length).trim();
+    }
+  }
+
+  return titled;
 }
 
 function extractPlayerDexIds(player: RegisteredPlayer): Set<number> {
@@ -142,7 +259,11 @@ export function BigodedexView({
   catalog?: DexEntry[];
   isAdmin?: boolean;
 }) {
-  const [dexCatalog, setDexCatalog] = useState<DexEntry[]>(() => catalog ?? buildFallbackDex());
+  const [dexCatalog, setDexCatalog] = useState<DexEntry[]>(() =>
+    catalog
+      ? catalog.map((e) => ({ ...e, name: formatPokemonName(e.name) }))
+      : buildFallbackDex()
+  );
   const [loadingApi, setLoadingApi] = useState<boolean>(!catalog);
   const [dbDexByPlayer, setDbDexByPlayer] = useState<Map<string, Set<number>>>(
     () => new Map<string, Set<number>>()
@@ -202,12 +323,16 @@ export function BigodedexView({
     };
   }, []);
 
+  const resolvedDexCatalog = useMemo(
+    () =>
+      catalog
+        ? catalog.map((e) => ({ ...e, name: formatPokemonName(e.name) }))
+        : dexCatalog,
+    [catalog, dexCatalog]
+  );
+
   useEffect(() => {
-    if (catalog) {
-      setDexCatalog(catalog);
-      setLoadingApi(false);
-      return;
-    }
+    if (catalog) return;
 
     let alive = true;
 
@@ -218,7 +343,7 @@ export function BigodedexView({
         if (cached) {
           const parsed = JSON.parse(cached) as DexEntry[];
           if (Array.isArray(parsed) && parsed.length === TOTAL_DEX && alive) {
-            setDexCatalog(parsed);
+            setDexCatalog(parsed.map((e) => ({ ...e, name: formatPokemonName(e.name) })));
             setLoadingApi(false);
             return;
           }
@@ -546,9 +671,12 @@ export function BigodedexView({
                 </div>
 
                 <div className="flex flex-col items-center justify-center py-1">
-                  <img
+                  <Image
                     src={item.spriteUrl}
                     alt={item.name}
+                    width={64}
+                    height={64}
+                    unoptimized
                     className={`w-16 h-16 object-contain pixelated ${
                       item.unlocked || isAdmin ? '' : 'brightness-0 invert opacity-25'
                     }`}

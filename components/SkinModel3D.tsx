@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PlayerAvatar } from '@/components/PlayerAvatar';
 
-const S = 8; // 32 * 8 = 256px de altura do modelo (cabe inteiro com folga no quadro)
+const S = 9; // 32 * 9 = 288px de altura base do modelo (um pouco maior com folga no quadro)
 
 const SLIM_PLAYERS = new Set([
   'ferdovski',
@@ -120,11 +120,11 @@ export function SkinModel3D({ username, skinUrl }: { username: string; skinUrl?:
 
   if (failed) {
     return (
-      <PlayerAvatar username={username} skinUrl={skinUrl} size={80} variant="body" pixelated className="h-[220px] w-auto max-w-full" />
+      <PlayerAvatar username={username} skinUrl={skinUrl} size={80} variant="body" pixelated className="h-[245px] w-auto max-w-full" />
     );
   }
   if (!img) {
-    return <div className="h-[220px] flex items-center justify-center font-pixel text-xs text-[#8FB3C2]">Carregando skin…</div>;
+    return <div className="h-[245px] flex items-center justify-center font-pixel text-xs text-[#8FB3C2]">Carregando skin…</div>;
   }
 
   const modern = img.height >= 64;
@@ -133,7 +133,7 @@ export function SkinModel3D({ username, skinUrl }: { username: string; skinUrl?:
   const rightArmX = slim ? -5.5 : -6;
   const leftArmX = slim ? 5.5 : 6;
 
-  // y de 0 a 32 -> base dos pés fica em y = 32 * S (320px), exatamente sobre a base
+  // y de 0 a 32 -> base dos pés fica em y = 32 * S, exatamente sobre a base
   const base: Part[] = [
     { w: 8, h: 8, d: 8, u: 0, v: 0, x: 0, y: 4 },
     { w: 8, h: 12, d: 4, u: 16, v: 16, x: 0, y: 14 },
@@ -159,7 +159,7 @@ export function SkinModel3D({ username, skinUrl }: { username: string; skinUrl?:
   }
 
   return (
-    <div className="h-[275px] w-full flex items-end justify-center overflow-visible" style={{ perspective: 950 }} aria-label={`Modelo 3D da skin de ${username}`} role="img">
+    <div className="h-[305px] w-full flex items-end justify-center overflow-visible" style={{ perspective: 950 }} aria-label={`Modelo 3D da skin de ${username}`} role="img">
       <div style={{ transformStyle: 'preserve-3d', transform: 'translate3d(0, -6px, 0) rotateX(-6deg)' }}>
         <div className="skin3d-spin" style={{ position: 'relative', width: 0, height: 32 * S, transformStyle: 'preserve-3d' }}>
           {base.map((p, i) => (

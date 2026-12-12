@@ -63,6 +63,27 @@ export interface BulbapediaSections {
   trivia: string | null;
 }
 
+export interface RegionalFormData {
+  bulbapedia: BulbapediaSections;
+  id: number;
+  name: string;
+  label: string;
+  spriteNormal: string;
+  spriteShiny: string;
+  heightMeters: string | null;
+  weightKg: string | null;
+  baseExp: number | null;
+  types: string[];
+  stats: PokemonStatEntry[];
+  totalStats: number;
+  abilities: PokemonAbilityEntry[];
+  effectiveness: TypeEffectiveness;
+  referenceVersionGroup: string | null;
+  levelUpMoves: PokemonMoveEntry[];
+  machineMoves: PokemonMoveEntry[];
+  eggMoves: PokemonMoveEntry[];
+}
+
 export interface FullPokemonDexData {
   id: number;
   name: string;
@@ -95,6 +116,7 @@ export interface FullPokemonDexData {
   effectiveness: TypeEffectiveness;
   evolutionChain: EvolutionNode[];
   varieties: PokemonVarietyEntry[];
+  regionalForms: RegionalFormData[];
   referenceVersionGroup: string | null;
   levelUpMoves: PokemonMoveEntry[];
   machineMoves: PokemonMoveEntry[];
@@ -692,6 +714,147 @@ async function buildMovesLists(rawMoves: RawMoveSlot[]) {
   };
 }
 
+async function buildRegionalForm(poke: any, bulbapedia: BulbapediaSections): Promise<RegionalFormData> {
+  const id = Number(poke.id);
+  const types: string[] = (poke.types ?? [])
+    .slice()
+    .sort((a: { slot: number }, b: { slot: number }) => a.slot - b.slot)
+    .map((t: { type: { name: string } }) => t.type.name);
+  const stats: PokemonStatEntry[] = (poke.stats ?? []).map(
+    (s: { base_stat: number; effort: number; stat: { name: string } }) => ({
+      name: s.stat.name,
+      label: STAT_LABELS[s.stat.name] ?? titleFromSlug(s.stat.name),
+      value: Number(s.base_stat ?? 0),
+      effort: Number(s.effort ?? 0),
+    })
+  );
+  const [abilities, effectiveness, moves] = await Promise.all([
+    fetchAbilityDetails(Array.isArray(poke.abilities) ? poke.abilities : []),
+    computeEffectiveness(types),
+    buildMovesLists(Array.isArray(poke.moves) ? poke.moves : []),
+  ]);
+  return {
+    bulbapedia,
+    id,
+    name: String(poke.name),
+    label: titleFromSlug(String(poke.name)),
+    spriteNormal: poke.sprites?.front_default || spriteFromId(id, false),
+    spriteShiny: poke.sprites?.front_shiny || spriteFromId(id, true),
+    heightMeters: typeof poke.height === 'number' ? (poke.height / 10).toFixed(1) : null,
+    weightKg: typeof poke.weight === 'number' ? (poke.weight / 10).toFixed(1) : null,
+    baseExp: typeof poke.base_experience === 'number' ? poke.base_experience : null,
+    types,
+    stats,
+    totalStats: stats.reduce((acc, s) => acc + s.value, 0),
+    abilities,
+    effectiveness,
+    ...moves,
+  };
+}
+
+interface WikiSection {
+  level: number;
+  title: string;
+  body: string;
+}
+
+function parseWikiSections(wikitext: string): WikiSection[] {
+  const re = /^(={2,6})\s*([^=\n]+?)\s*\1\s*$/gm;
+  const heads: { level: number; title: string; start: number; end: number }[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(wikitext))) {
+    heads.push({ level: m[1].length, title: m[2].trim(), start: m.index, end: m.index + m[0].length });
+  }
+  return heads.map((h, i) => ({
+    level: h.level,
+    title: h.title,
+    body: wikitext.slice(h.end, heads[i + 1] ? heads[i + 1].start : wikitext.length),
+  }));
+}
+
+/** Texto da Bulbapedia específico de uma forma regional: subseção com o nome da forma ou, se não houver, só as frases que citam a região. */
+function extractFormSection(sections: WikiSection[], parent: string, region: RegExp): string | null {
+  const idx = sections.findIndex((s) => s.level === 2 && s.title.toLowerCase() === parent);
+  if (idx < 0) return null;
+  const group: WikiSection[] = [sections[idx]];
+  for (let i = idx + 1; i < sections.length && sections[i].level > 2; i++) group.push(sections[i]);
+
+  const cap = (t: string) => (t.length > 950 ? t.slice(0, 950) + '...' : t);
+  const sub = stripWikiMarkup(
+    group.slice(1).filter((s) => region.test(s.title)).map((s) => s.body).join('\n')
+  );
+  if (sub.length > 25) return cap(sub);
+
+  const all = stripWikiMarkup(group.map((s) => s.body).join('\n'));
+  const frases = all
+    .split(/(?<=[.!?])\s+|•\s*/)
+    .map((f) => f.trim())
+    .filter((f) => f && region.test(f));
+  const texto = frases.join(' ');
+  return texto.length > 25 ? cap(texto) : null;
+}
+
+async function fetchRegionalForms(
+  varieties: { is_default: boolean; pokemon: { name: string; url: string } }[] | undefined,
+  englishName: string,
+  base: BulbapediaSections
+): Promise<RegionalFormData[]> {
+  const regionais = (varieties ?? []).filter(
+    (v) => !v.is_default && /-(alola|galar|hisui|paldea)/.test(v.pokemon.name)
+  );
+  if (regionais.length === 0) return [];
+
+  let sections: WikiSection[] | null = null;
+  try {
+    const pageTitle = `${englishName.replace(/\s+/g, '_')}_(Pokémon)`;
+    const res = await fetch(
+      `https://bulbapedia.bulbagarden.net/w/api.php?action=parse&format=json&page=${encodeURIComponent(
+        pageTitle
+      )}&prop=wikitext&redirects=1`,
+      {
+        headers: { 'User-Agent': 'BigodedexCobblemon/1.0 (https://github.com/cobblemon)' },
+        next: { revalidate: 604800 },
+      }
+    );
+    if (res.ok) {
+      const json = (await res.json()) as { parse?: { wikitext?: { '*'?: string } } };
+      const wt = json.parse?.wikitext?.['*'];
+      if (wt) sections = parseWikiSections(wt);
+    }
+  } catch {
+    sections = null;
+  }
+
+  const forms = await Promise.all(
+    regionais.map(async (v) => {
+      try {
+        const res = await fetch(v.pokemon.url, { next: { revalidate: 86400 } });
+        if (!res.ok) return null;
+        const region = new RegExp(v.pokemon.name.match(/-(alola|galar|hisui|paldea)/)![1], 'i');
+        let bulbapedia = base;
+        if (sections) {
+          const [biology, origin, trivia] = await Promise.all(
+            ['biology', 'origin', 'trivia'].map(async (p) => {
+              const raw = extractFormSection(sections!, p, region);
+              return raw ? translateToPt(raw) : null;
+            })
+          );
+          bulbapedia = {
+            articleUrl: base.articleUrl,
+            biology: biology ?? base.biology,
+            origin: origin ?? base.origin,
+            trivia: trivia ?? base.trivia,
+          };
+        }
+        return await buildRegionalForm(await res.json(), bulbapedia);
+      } catch {
+        return null;
+      }
+    })
+  );
+  return forms.filter((f): f is RegionalFormData => f !== null);
+}
+
 export async function getFullPokemonDexData(pokeId: number): Promise<FullPokemonDexData | null> {
   if (!Number.isInteger(pokeId) || pokeId < 1 || pokeId > POKEDEX_TOTAL) return null;
 
@@ -762,8 +925,8 @@ export async function getFullPokemonDexData(pokeId: number): Promise<FullPokemon
   );
 
   // Combina as descrições mais distintas para formar uma descrição rica em português
-  const uniqueTexts = Array.from(new Set(flavorEntries.map((f) => f.text)));
-  const mainDescription = uniqueTexts.slice(0, 3).join(' ');
+  // Uma única descrição geral (a mais recente); as por jogo não são exibidas
+  const mainDescription = flavorEntries[0]?.text ?? '';
 
   const eggGroups: string[] = Array.isArray(species?.egg_groups)
     ? species.egg_groups.map((eg: { name: string }) => EGG_GROUP_PT[eg.name] ?? titleFromSlug(eg.name))
@@ -790,6 +953,7 @@ export async function getFullPokemonDexData(pokeId: number): Promise<FullPokemon
     buildMovesLists(Array.isArray(poke.moves) ? poke.moves : []),
     fetchBulbapediaInfo(label),
   ]);
+  const regionalForms = await fetchRegionalForms(species?.varieties, label, bulbapedia);
 
   const hatchCounter = typeof species?.hatch_counter === 'number' ? species.hatch_counter : null;
   const growthSlug = species?.growth_rate?.name as string | undefined;
@@ -830,6 +994,7 @@ export async function getFullPokemonDexData(pokeId: number): Promise<FullPokemon
     effectiveness,
     evolutionChain,
     varieties,
+    regionalForms,
     ...movesLists,
   };
 }
