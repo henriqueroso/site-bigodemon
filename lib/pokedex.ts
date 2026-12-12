@@ -65,7 +65,6 @@ export interface BulbapediaSections {
 }
 
 export interface RegionalFormData {
-  bulbapedia: BulbapediaSections;
   id: number;
   name: string;
   label: string;
@@ -250,25 +249,65 @@ function artworkFromId(id: number, shiny = false): string {
   return shiny ? `${base}/shiny/${id}.png` : `${base}/${id}.png`;
 }
 
-/** Traduz texto em inglês para PT-BR usando endpoint público com cache longo; faz fallback seguro se falhar. */
-async function translateToPt(text: string): Promise<string> {
-  const clean = cleanText(text);
-  if (!clean) return '';
+const TIPOS_PT: Record<string, string> = {
+  normal: 'Normal', fire: 'Fogo', water: 'Água', electric: 'Elétrico', grass: 'Planta', ice: 'Gelo',
+  fighting: 'Lutador', poison: 'Venenoso', ground: 'Terrestre', flying: 'Voador', psychic: 'Psíquico',
+  bug: 'Inseto', rock: 'Pedra', ghost: 'Fantasma', dragon: 'Dragão', dark: 'Sombrio', steel: 'Aço', fairy: 'Fada',
+};
+const TIPOS_RE = Object.keys(TIPOS_PT).join('|');
+
+/** Ajusta o texto em inglês antes de traduzir (tipos e termos que o tradutor erra). */
+function prepararParaTraduzir(t: string): string {
+  return t
+    .replace(new RegExp(`\\b(${TIPOS_RE})-type Pokémon\\b`, 'gi'), (_m, x: string) => `Pokémon do tipo ${TIPOS_PT[x.toLowerCase()]}`)
+    .replace(new RegExp(`\\b(${TIPOS_RE})-type\\b`, 'gi'), (_m, x: string) => `tipo ${TIPOS_PT[x.toLowerCase()]}`)
+    .replace(/\bpholidote\b/gi, 'pangolin');
+}
+
+/** Corrige erros comuns do tradutor automático. */
+function corrigirTraducao(t: string): string {
+  return t
+    .replace(new RegExp(`\\bPokémon (${TIPOS_RE.replace(/\b\w/g, (c) => c.toUpperCase())})\\b`, 'g'), (_m, x: string) => `Pokémon do tipo ${TIPOS_PT[x.toLowerCase()]}`)
+    .replace(new RegExp(`\\b(tipo|tipos|do tipo) (${TIPOS_RE})\\b`, 'gi'), (_m, a: string, x: string) => `${a} ${TIPOS_PT[x.toLowerCase()]}`)
+    .replace(/\bpholidote\b/gi, 'pangolim')
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+async function traduzirTrecho(texto: string): Promise<string> {
   try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t&q=${encodeURIComponent(
-      clean.slice(0, 1400)
-    )}`;
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t&q=${encodeURIComponent(texto)}`;
     const res = await fetch(url, { next: { revalidate: 604800 } });
-    if (!res.ok) return clean;
+    if (!res.ok) return texto;
     const data = (await res.json()) as unknown[];
-    if (!Array.isArray(data) || !Array.isArray(data[0])) return clean;
-    const translated = (data[0] as unknown[])
+    if (!Array.isArray(data) || !Array.isArray(data[0])) return texto;
+    const traduzido = (data[0] as unknown[])
       .map((chunk) => (Array.isArray(chunk) && typeof chunk[0] === 'string' ? chunk[0] : ''))
       .join('');
-    return translated.trim() || clean;
+    return traduzido.trim() || texto;
   } catch {
-    return clean;
+    return texto;
   }
+}
+
+/** Traduz texto em inglês para PT-BR (em blocos por frase, sem cortar textos longos); se falhar, devolve o original. */
+async function translateToPt(text: string): Promise<string> {
+  const clean = prepararParaTraduzir(cleanText(text));
+  if (!clean) return '';
+  const blocos: string[] = [];
+  let atual = '';
+  for (const f of splitSentences(clean)) {
+    if (atual && (atual + ' ' + f).length > 1000) {
+      blocos.push(atual);
+      atual = f;
+    } else {
+      atual = atual ? `${atual} ${f}` : f;
+    }
+  }
+  if (atual) blocos.push(atual);
+  const partes = await Promise.all(blocos.map(traduzirTrecho));
+  return corrigirTraducao(partes.join(' '));
 }
 
 /** Remove blocos [[File:...]], [[Image:...]] e [[Arquivo:...]] mesmo quando há [[links]] aninhados dentro da legenda. */
@@ -384,8 +423,13 @@ function limitar(t: string, max: number): string {
   return out || t.slice(0, max);
 }
 
+const MIDIA = /\b(?:anime|manga|Pokémon the Series|Pokémon Adventures|Path to the Pokémon League|Pokémon Journeys|Pokémon Horizons|Pokémon Origins|Mystery Dungeon)\b/i;
+
 function tidy(t: string, dropEvolution: boolean): string {
-  const frases = splitSentences(t).filter((f) => !(dropEvolution && EVOLUCAO.test(f)));
+  if (dropEvolution) {
+    t = t.replace(/\([^()]*(?:anime|manga|Pokémon the Series|Pokémon Adventures|Pokémon Journeys|Pokémon Horizons|Pokémon Origins)[^()]*\)/gi, '');
+  }
+  const frases = splitSentences(t).filter((f) => !(dropEvolution && (EVOLUCAO.test(f) || MIDIA.test(f))));
   return frases.join(' ').replace(/\s+/g, ' ').trim();
 }
 
@@ -430,13 +474,13 @@ async function buildBulbapedia(
     const subs = g.slice(1).filter((s) => !(tiraNomeOrigem && NAME_ORIGIN.test(s.title)));
     const bodies = region
       ? subs.filter((s) => region.test(s.title)).map((s) => s.body)
-      : [g[0].body, ...subs.filter((s) => !ANY_REGION.test(s.title)).map((s) => s.body)];
+      : [g[0].body, ...subs.map((s) => s.body)];
     let t = tidy(stripWikiMarkup(bodies.join('\n')), dropEvo);
     if (region && t.length <= 25) {
       const todos = tidy(stripWikiMarkup([g[0], ...subs].map((s) => s.body).join('\n')), dropEvo);
       t = splitSentences(todos).filter((f) => region.test(f)).join(' ');
     }
-    return t.length > 25 ? limitar(t, 1100) : null;
+    return t.length > 25 ? limitar(t, 2500) : null;
   };
 
   // Curiosidades: mantém a hierarquia (item principal e seus subitens, como na Bulbapedia)
@@ -813,7 +857,7 @@ async function buildMovesLists(rawMoves: RawMoveSlot[]) {
   };
 }
 
-async function buildRegionalForm(poke: any, bulbapedia: BulbapediaSections): Promise<RegionalFormData> {
+async function buildRegionalForm(poke: any): Promise<RegionalFormData> {
   const id = Number(poke.id);
   const types: string[] = (poke.types ?? [])
     .slice()
@@ -833,7 +877,6 @@ async function buildRegionalForm(poke: any, bulbapedia: BulbapediaSections): Pro
     buildMovesLists(Array.isArray(poke.moves) ? poke.moves : []),
   ]);
   return {
-    bulbapedia,
     id,
     name: String(poke.name),
     label: titleFromSlug(String(poke.name)),
@@ -852,34 +895,17 @@ async function buildRegionalForm(poke: any, bulbapedia: BulbapediaSections): Pro
 }
 
 async function fetchRegionalForms(
-  varieties: { is_default: boolean; pokemon: { name: string; url: string } }[] | undefined,
-  englishName: string,
-  base: BulbapediaSections
+  varieties: { is_default: boolean; pokemon: { name: string; url: string } }[] | undefined
 ): Promise<RegionalFormData[]> {
   const regionais = (varieties ?? []).filter(
     (v) => !v.is_default && /-(alola|galar|hisui|paldea)/.test(v.pokemon.name)
   );
-  if (regionais.length === 0) return [];
-  const { articleUrl, sections } = await fetchWikiSections(englishName);
-
   const forms = await Promise.all(
     regionais.map(async (v) => {
       try {
         const res = await fetch(v.pokemon.url, { next: { revalidate: 86400 } });
         if (!res.ok) return null;
-        let bulbapedia = base;
-        if (sections) {
-          const region = new RegExp(v.pokemon.name.match(/-(alola|galar|hisui|paldea)/)![1], 'i');
-          const f = await buildBulbapedia(sections, region, articleUrl);
-          bulbapedia = {
-            articleUrl,
-            biology: f.biology ?? base.biology,
-            origin: f.origin ?? base.origin,
-            nameOrigin: f.nameOrigin ?? base.nameOrigin,
-            trivia: f.trivia ?? base.trivia,
-          };
-        }
-        return await buildRegionalForm(await res.json(), bulbapedia);
+        return await buildRegionalForm(await res.json());
       } catch {
         return null;
       }
@@ -986,7 +1012,7 @@ export async function getFullPokemonDexData(pokeId: number): Promise<FullPokemon
     buildMovesLists(Array.isArray(poke.moves) ? poke.moves : []),
     fetchBulbapediaInfo(label),
   ]);
-  const regionalForms = await fetchRegionalForms(species?.varieties, label, bulbapedia);
+  const regionalForms = await fetchRegionalForms(species?.varieties);
 
   const hatchCounter = typeof species?.hatch_counter === 'number' ? species.hatch_counter : null;
   const growthSlug = species?.growth_rate?.name as string | undefined;

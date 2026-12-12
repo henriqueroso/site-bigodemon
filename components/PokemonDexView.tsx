@@ -100,14 +100,14 @@ export function PokemonDexView({
         id: f.name,
         label: varias ? `Forma Regional (${sufixo})` : 'Forma Regional',
         fullLabel: f.label,
-        biology: f.bulbapedia.biology ?? undefined,
-        origin: f.bulbapedia.origin ?? undefined,
+        biology: dexData.bulbapedia.biology ?? undefined,
+        origin: dexData.bulbapedia.origin ?? undefined,
         spriteNormal: f.spriteNormal,
         spriteShiny: f.spriteShiny,
         types: f.types,
         description: dexData.mainDescription,
-        nameOrigin: f.bulbapedia.nameOrigin ?? undefined,
-        trivia: f.bulbapedia.trivia ?? undefined,
+        nameOrigin: dexData.bulbapedia.nameOrigin ?? undefined,
+        trivia: dexData.bulbapedia.trivia ?? undefined,
         form: f,
       });
     }
