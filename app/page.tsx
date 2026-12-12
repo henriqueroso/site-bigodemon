@@ -4,6 +4,7 @@ import { LiveFeed } from '@/components/LiveFeed';
 import { PlayerAvatar } from '@/components/PlayerAvatar';
 import { PlayerRegistry } from '@/components/PlayerRegistry';
 import { SiteShell } from '@/components/SiteShell';
+import { SkinModel3D } from '@/components/SkinModel3D';
 import { TrainersList } from '@/components/TrainersList';
 import { BigodedexView } from '@/components/BigodedexView';
 import { isCurrentUserAdmin } from '@/lib/admin';
@@ -303,17 +304,10 @@ export default async function HomePage({
             {leader ? (
               <>
                 <Link href={`/player/${leader.uuid}`} className="flex flex-col items-center no-underline">
-                  <div className="h-[150px] flex items-end justify-center">
-                    <PlayerAvatar
-                      username={leader.username}
-                      skinUrl={leader.skinUrl}
-                      size={36}
-                      variant="body"
-                      pixelated
-                      className="h-[150px] w-auto"
-                    />
+                  <div className="w-full flex justify-center">
+                    <SkinModel3D username={leader.username} skinUrl={leader.skinUrl} />
                   </div>
-                  <div className="w-[220px] h-[30px] -mt-3 rounded-[50%] bg-[#2F5E3A] shadow-[inset_0_-4px_0_#234A2C,0_0_0_2px_#5DBE62]" />
+                  <div className="w-[220px] max-w-full h-6 mt-2 rounded-[50%] bg-[#2F5E3A] shadow-[inset_0_-4px_0_#234A2C,0_0_0_2px_#5DBE62]" />
                 </Link>
                 <div className="bg-[#F4F1E4] border-[3px] border-[#1C2B36] px-3.5 py-2.5 text-[#1C2B36]">
                   <div className="flex justify-between items-baseline font-pixel">
