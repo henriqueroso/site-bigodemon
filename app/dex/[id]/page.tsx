@@ -86,7 +86,8 @@ async function getRegisteredPlayersForDex(
     const { data, error } = await getSupabaseReader()
       .from('eventos')
       .select('jogador_uuid, jogador, dex')
-      .eq('tipo', 'captura')
+      // Registro: captura, evolução ou troca (ter o Pokémon já registra na Bigodedex).
+      .in('tipo', ['captura', 'evolucao', 'troca'])
       .eq('dex', pokeId);
 
     if (error || !Array.isArray(data)) return [];

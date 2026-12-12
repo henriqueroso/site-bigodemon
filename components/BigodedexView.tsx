@@ -162,24 +162,34 @@ export function BigodedexView({
       try {
         const { data, error } = await getSupabaseReader()
           .from('eventos')
-          .select('jogador_uuid, dex')
-          .eq('tipo', 'captura')
+          .select('jogador_uuid, dex, tipo')
+          // Registro na Bigodedex: captura, evolução ou troca (ter o Pokémon já registra).
+          .in('tipo', ['captura', 'evolucao', 'troca'])
           .not('dex', 'is', null);
 
         if (error || !Array.isArray(data) || !alive) return;
 
-        const map = new Map<string, Set<number>>();
-        for (const row of data as { jogador_uuid?: string; dex?: number | null }[]) {
+        const registered = new Map<string, Set<number>>();
+        const captured = new Map<string, Set<number>>();
+        for (const row of data as { jogador_uuid?: string; dex?: number | null; tipo?: string | null }[]) {
           if (!row.jogador_uuid || typeof row.dex !== 'number') continue;
           if (row.dex < 1 || row.dex > TOTAL_DEX) continue;
-          const set = map.get(row.jogador_uuid) ?? new Set<number>();
-          set.add(row.dex);
-          map.set(row.jogador_uuid, set);
+
+          const regSet = registered.get(row.jogador_uuid) ?? new Set<number>();
+          regSet.add(row.dex);
+          registered.set(row.jogador_uuid, regSet);
+
+          // "Capturado" continua sendo só captura de verdade.
+          if (row.tipo === 'captura') {
+            const capSet = captured.get(row.jogador_uuid) ?? new Set<number>();
+            capSet.add(row.dex);
+            captured.set(row.jogador_uuid, capSet);
+          }
         }
 
         if (alive) {
-          setDbDexByPlayer(map);
-          setDbCapturedByPlayer(map);
+          setDbDexByPlayer(registered);
+          setDbCapturedByPlayer(captured);
         }
       } catch {
         // mantém fallback dos campos do player
