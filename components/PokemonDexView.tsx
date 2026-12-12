@@ -99,7 +99,9 @@ export function PokemonDexView({
       options.push({
         id: f.name,
         label: varias ? `Forma Regional (${sufixo})` : 'Forma Regional',
-        fullLabel: f.label,
+        fullLabel: /-(alola|galar|hisui|paldea)$/.test(f.name)
+          ? `${dexData.label} de ${{ alola: 'Alola', galar: 'Galar', hisui: 'Hisui', paldea: 'Paldea' }[f.name.split('-').pop() as 'alola']}`
+          : f.label,
         biology: dexData.bulbapedia.biology ?? undefined,
         origin: dexData.bulbapedia.origin ?? undefined,
         spriteNormal: f.spriteNormal,

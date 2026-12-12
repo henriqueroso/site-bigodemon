@@ -258,7 +258,15 @@ const TIPOS_RE = Object.keys(TIPOS_PT).join('|');
 
 /** Ajusta o texto em inglês antes de traduzir (tipos e termos que o tradutor erra). */
 function prepararParaTraduzir(t: string): string {
+  const adj = 'Alolan|Galarian|Hisuian|Paldean';
+  const regiao = (a: string) => ADJ_REGIAO_PT[a.toLowerCase()];
   return t
+    .replace(new RegExp(`\\b(${adj}) (forms)\\b`, 'gi'), (_m, a: string) => `Formas de ${regiao(a)}`)
+    .replace(new RegExp(`\\b(${adj}) (form)\\b`, 'gi'), (_m, a: string) => `Forma de ${regiao(a)}`)
+    .replace(
+      new RegExp(`\\b(${adj}) (Mr\\. Mime|Mr\\. Rime|Farfetch[’']d|[A-Z][\\w’'-]*)`, 'g'),
+      (_m, a: string, nome: string) => `${nome} de ${regiao(a)}`
+    )
     .replace(new RegExp(`\\b(${TIPOS_RE})-type Pokémon\\b`, 'gi'), (_m, x: string) => `Pokémon do tipo ${TIPOS_PT[x.toLowerCase()]}`)
     .replace(new RegExp(`\\b(${TIPOS_RE})-type\\b`, 'gi'), (_m, x: string) => `tipo ${TIPOS_PT[x.toLowerCase()]}`)
     .replace(/\bpholidote\b/gi, 'pangolin');
@@ -270,6 +278,7 @@ function corrigirTraducao(t: string): string {
     .replace(new RegExp(`\\bPokémon (${TIPOS_RE.replace(/\b\w/g, (c) => c.toUpperCase())})\\b`, 'g'), (_m, x: string) => `Pokémon do tipo ${TIPOS_PT[x.toLowerCase()]}`)
     .replace(new RegExp(`\\b(tipo|tipos|do tipo) (${TIPOS_RE})\\b`, 'gi'), (_m, a: string, x: string) => `${a} ${TIPOS_PT[x.toLowerCase()]}`)
     .replace(/\bpholidote\b/gi, 'pangolim')
+    .replace(/\b(?:de |do |da )?(Alolan|Galarian|Hisuian|Paldean)\b/g, (_m, a: string) => `de ${ADJ_REGIAO_PT[a.toLowerCase()]}`)
     .replace(/\s+([.,;:!?])/g, '$1')
     .replace(/\s{2,}/g, ' ')
     .trim();
@@ -349,6 +358,9 @@ function removeWikiFileBlocks(text: string): string {
   return result;
 }
 
+const REGIAO_ADJ: Record<string, string> = { alola: 'Alolan', galar: 'Galarian', hisui: 'Hisuian', paldea: 'Paldean' };
+const ADJ_REGIAO_PT: Record<string, string> = { alolan: 'Alola', galarian: 'Galar', hisuian: 'Hisui', paldean: 'Paldea' };
+
 function stripWikiMarkup(raw: string): string {
   let withoutFiles = removeWikiFileBlocks(raw).replace(/\{\|[\s\S]*?\|\}/g, ' ');
   // remove blocos <div>…</div> (legendas de galeria), do mais interno para o mais externo
@@ -356,6 +368,9 @@ function stripWikiMarkup(raw: string): string {
   withoutFiles = withoutFiles
     .replace(/<\/?[a-z][^>]*>/gi, ' ')
     .replace(/&nbsp;/g, ' ')
+    .replace(/\{\{rf\|([^{}|]+)\|([^{}|]+)(?:\|[^{}]*)?\}\}/gi, (_m, r: string, n: string) =>
+      `${REGIAO_ADJ[r.trim().toLowerCase()] ?? r.trim()} ${n.trim()}`
+    )
     .replace(/\{\{(?:wp|ga|pkmn|pkmn2)\|([^{}]*)\}\}/gi, (_m, a: string) => {
       const p = a.split('|').filter((x) => x && !x.includes('='));
       return p[p.length - 1] ?? '';
@@ -427,6 +442,11 @@ const MIDIA = /\b(?:anime|manga|Pokémon the Series|Pokémon Adventures|Path to 
 
 function tidy(t: string, dropEvolution: boolean): string {
   if (dropEvolution) {
+    t = t
+      .replace(/As (?:mentioned|noted|seen|shown) in (?:the )?(?:Pokémon )?Sleep Style Dex(?: (?:of|in) Pokémon Sleep)?,?\s*/gi, '')
+      .replace(/\b(?:Pokémon )?Sleep Style Dex\b/gi, '')
+      .replace(/(?<=^|[.!?]\s)[^.!?|]*\|\s*[^.!?|]*?(?=\s(?:A|An|The|It|They|Its|In|On|Their|These|This|Some|When|If|As|While)\s)/g, ' ')
+      .replace(/\s\|\s/g, ' ');
     t = t.replace(/\([^()]*(?:anime|manga|Pokémon the Series|Pokémon Adventures|Pokémon Journeys|Pokémon Horizons|Pokémon Origins)[^()]*\)/gi, '');
   }
   const frases = splitSentences(t).filter((f) => !(dropEvolution && (EVOLUCAO.test(f) || MIDIA.test(f))));
