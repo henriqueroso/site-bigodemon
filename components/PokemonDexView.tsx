@@ -49,6 +49,17 @@ interface RegionalOption {
   trivia?: string;
 }
 
+/** "\t" no começo da linha = subitem do item anterior. */
+function triviaItems(raw: string): { text: string; subs: string[] }[] {
+  const out: { text: string; subs: string[] }[] = [];
+  for (const linha of raw.split('\n')) {
+    if (!linha.trim()) continue;
+    if (linha.startsWith('\t') && out.length > 0) out[out.length - 1].subs.push(linha.trim());
+    else out.push({ text: linha.trim(), subs: [] });
+  }
+  return out;
+}
+
 export function PokemonDexView({
   dexData,
   capturedBadge,
@@ -275,8 +286,17 @@ export function PokemonDexView({
               CURIOSIDADES
             </div>
             <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-[#C9E0E8] leading-relaxed">
-              {current.trivia.split('\n').map((item, i) => (
-                <li key={i}>{item}</li>
+              {triviaItems(current.trivia).map((item, i) => (
+                <li key={i}>
+                  {item.text}
+                  {item.subs.length > 0 && (
+                    <ul className="list-[circle] pl-5 mt-1.5 space-y-1">
+                      {item.subs.map((s, j) => (
+                        <li key={j}>{s}</li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
               ))}
             </ul>
           </div>

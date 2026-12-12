@@ -439,15 +439,24 @@ async function buildBulbapedia(
     return t.length > 25 ? limitar(t, 1100) : null;
   };
 
+  // Curiosidades: mantém a hierarquia (item principal e seus subitens, como na Bulbapedia)
   const gTrivia = grupo(/^Trivia$/i);
-  let itens: string[] = [];
+  const itens: { n: number; t: string }[] = [];
   if (gTrivia) {
-    itens = stripWikiMarkup(gTrivia.map((s) => s.body).join('\n'))
-      .split('•')
-      .map((s) => tidy(s, false))
-      .filter((s) => s.length > 15 && (!region || region.test(s)))
-      .slice(0, 8)
-      .map((s) => limitar(s, 350));
+    const grupos: { t: string; subs: string[] }[] = [];
+    for (const linha of gTrivia.map((s) => s.body).join('\n').split('\n')) {
+      const mm = linha.match(/^(\*+)\s*(.*)$/);
+      if (!mm) continue;
+      const t = tidy(stripWikiMarkup(mm[2]), false);
+      if (t.length < 8) continue;
+      if (mm[1].length === 1 || grupos.length === 0) grupos.push({ t, subs: [] });
+      else grupos[grupos.length - 1].subs.push(t);
+    }
+    for (const g of grupos.slice(0, 15)) {
+      if (region && !region.test([g.t, ...g.subs].join(' '))) continue;
+      itens.push({ n: 1, t: limitar(g.t, 350) });
+      for (const s of g.subs.slice(0, 10)) itens.push({ n: 2, t: limitar(s, 350) });
+    }
   }
 
   const bio = prosa(grupo(/^Biology$/i), true, true);
@@ -458,7 +467,11 @@ async function buildBulbapedia(
     bio ? translateToPt(bio) : Promise.resolve(null),
     origem ? translateToPt(origem) : Promise.resolve(null),
     nomeOrigem ? translateToPt(nomeOrigem) : Promise.resolve(null),
-    itens.length ? Promise.all(itens.map(translateToPt)).then((a) => a.join('\n')) : Promise.resolve(null),
+    itens.length
+      ? Promise.all(itens.map((i) => translateToPt(i.t))).then((a) =>
+          a.map((t, k) => (itens[k].n === 2 ? '\t' : '') + t).join('\n')
+        )
+      : Promise.resolve(null),
   ]);
   return { articleUrl, biology, origin, nameOrigin, trivia };
 }
