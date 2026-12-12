@@ -438,6 +438,9 @@ function limitar(t: string, max: number): string {
   return out || t.slice(0, max);
 }
 
+/** Frases que só avisam que existe forma regional (isso já aparece em outro lugar da página). */
+const FORMAS = /\bregional forms?\b|\b(?:has|have)\s+(?:an?\s+)?(?:Alolan|Galarian|Hisuian|Paldean)\s+forms?\b/i;
+
 const MIDIA = /\b(?:anime|manga|Pokémon the Series|Pokémon Adventures|Path to the Pokémon League|Pokémon Journeys|Pokémon Horizons|Pokémon Origins|Mystery Dungeon)\b/i;
 
 function tidy(t: string, dropEvolution: boolean): string {
@@ -449,7 +452,7 @@ function tidy(t: string, dropEvolution: boolean): string {
       .replace(/\s\|\s/g, ' ');
     t = t.replace(/\([^()]*(?:anime|manga|Pokémon the Series|Pokémon Adventures|Pokémon Journeys|Pokémon Horizons|Pokémon Origins)[^()]*\)/gi, '');
   }
-  const frases = splitSentences(t).filter((f) => !(dropEvolution && (EVOLUCAO.test(f) || MIDIA.test(f))));
+  const frases = splitSentences(t).filter((f) => !(dropEvolution && (EVOLUCAO.test(f) || MIDIA.test(f) || FORMAS.test(f))));
   return frases.join(' ').replace(/\s+/g, ' ').trim();
 }
 
