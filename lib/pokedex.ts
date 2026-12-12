@@ -60,7 +60,8 @@ export interface BulbapediaSections {
   articleUrl: string;
   biology: string | null;
   origin: string | null;
-  trivia: string | null;
+  nameOrigin: string | null;
+  trivia: string | null; // itens separados por \n
 }
 
 export interface RegionalFormData {
@@ -310,7 +311,17 @@ function removeWikiFileBlocks(text: string): string {
 }
 
 function stripWikiMarkup(raw: string): string {
-  const withoutFiles = removeWikiFileBlocks(raw);
+  let withoutFiles = removeWikiFileBlocks(raw).replace(/\{\|[\s\S]*?\|\}/g, ' ');
+  // remove blocos <div>…</div> (legendas de galeria), do mais interno para o mais externo
+  for (let k = 0; k < 6; k++) withoutFiles = withoutFiles.replace(/<div[^>]*>[^<]*<\/div>/gi, ' ');
+  withoutFiles = withoutFiles
+    .replace(/<\/?[a-z][^>]*>/gi, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\{\{(?:wp|ga|pkmn|pkmn2)\|([^{}]*)\}\}/gi, (_m, a: string) => {
+      const p = a.split('|').filter((x) => x && !x.includes('='));
+      return p[p.length - 1] ?? '';
+    })
+    .replace(/\[https?:\/\/\S+\s+([^\]]+)\]/g, '$1');
 
   return withoutFiles
     .replace(/<!--[\s\S]*?-->/g, '')
@@ -328,59 +339,134 @@ function stripWikiMarkup(raw: string): string {
     .replace(/(?:thumb|thumbnail|frame|frameless|polegar|miniatura)\|(?:[^|\n]+\|)+[^.\n]+/gi, '')
     .replace(/^\*+\s*/gm, '• ')
     .replace(/\n{2,}/g, ' ')
+    .replace(/\((?:For|See)\b[^)]*\)/g, '')
+    .replace(/\s+([.,;:!?])/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-function extractWikiSection(wikitext: string, sectionNames: string[]): string | null {
-  for (const sec of sectionNames) {
-    const regex = new RegExp(`==+\\s*${sec}\\s*==+([\\s\\S]*?)(?:\\n==+[^=]|$)`, 'i');
-    const match = wikitext.match(regex);
-    if (match && match[1]) {
-      const cleaned = stripWikiMarkup(match[1]);
-      if (cleaned.length > 25) {
-        return cleaned.slice(0, 950) + (cleaned.length > 950 ? '...' : '');
-      }
-    }
+interface WikiSection {
+  level: number;
+  title: string;
+  body: string;
+}
+
+function parseWikiSections(wikitext: string): WikiSection[] {
+  const re = /^(={2,6})\s*([^=\n]+?)\s*\1\s*$/gm;
+  const heads: { level: number; title: string; start: number; end: number }[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(wikitext))) {
+    heads.push({ level: m[1].length, title: m[2].trim(), start: m.index, end: m.index + m[0].length });
   }
-  return null;
+  return heads.map((h, i) => ({
+    level: h.level,
+    title: h.title,
+    body: wikitext.slice(h.end, heads[i + 1] ? heads[i + 1].start : wikitext.length),
+  }));
+}
+
+const ANY_REGION = /alola|galar|hisui|paldea/i;
+const NAME_ORIGIN = /name origin/i;
+const EVOLUCAO = /\bevol(?:ve|ves|ved|ving|ution|utions)\b/i;
+
+function splitSentences(t: string): string[] {
+  return t.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+}
+
+/** Corta no fim de uma frase, sem passar de `max` caracteres. */
+function limitar(t: string, max: number): string {
+  if (t.length <= max) return t;
+  let out = '';
+  for (const f of splitSentences(t)) {
+    if ((out + ' ' + f).trim().length > max) break;
+    out = (out + ' ' + f).trim();
+  }
+  return out || t.slice(0, max);
+}
+
+function tidy(t: string, dropEvolution: boolean): string {
+  const frases = splitSentences(t).filter((f) => !(dropEvolution && EVOLUCAO.test(f)));
+  return frases.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+async function fetchWikiSections(englishName: string) {
+  const pageTitle = `${englishName.replace(/\s+/g, '_')}_(Pokémon)`;
+  const articleUrl = `https://bulbapedia.bulbagarden.net/wiki/${encodeURIComponent(pageTitle)}`;
+  try {
+    const res = await fetch(
+      `https://bulbapedia.bulbagarden.net/w/api.php?action=parse&format=json&page=${encodeURIComponent(
+        pageTitle
+      )}&prop=wikitext&redirects=1`,
+      {
+        headers: { 'User-Agent': 'BigodedexCobblemon/1.0 (https://github.com/cobblemon)' },
+        next: { revalidate: 604800 },
+      }
+    );
+    if (!res.ok) return { articleUrl, sections: null };
+    const json = (await res.json()) as { parse?: { wikitext?: { '*'?: string } } };
+    const wt = json.parse?.wikitext?.['*'];
+    return { articleUrl, sections: wt ? parseWikiSections(wt) : null };
+  } catch {
+    return { articleUrl, sections: null };
+  }
+}
+
+/** Biologia, origem, origem do nome e curiosidades da Bulbapedia. Com `region`, pega só o que é da forma regional. */
+async function buildBulbapedia(
+  sections: WikiSection[],
+  region: RegExp | null,
+  articleUrl: string
+): Promise<BulbapediaSections> {
+  const grupo = (re: RegExp): WikiSection[] | null => {
+    const idx = sections.findIndex((s) => re.test(s.title));
+    if (idx < 0) return null;
+    const g = [sections[idx]];
+    for (let i = idx + 1; i < sections.length && sections[i].level > sections[idx].level; i++) g.push(sections[i]);
+    return g;
+  };
+
+  const prosa = (g: WikiSection[] | null, tiraNomeOrigem: boolean, dropEvo: boolean): string | null => {
+    if (!g) return null;
+    const subs = g.slice(1).filter((s) => !(tiraNomeOrigem && NAME_ORIGIN.test(s.title)));
+    const bodies = region
+      ? subs.filter((s) => region.test(s.title)).map((s) => s.body)
+      : [g[0].body, ...subs.filter((s) => !ANY_REGION.test(s.title)).map((s) => s.body)];
+    let t = tidy(stripWikiMarkup(bodies.join('\n')), dropEvo);
+    if (region && t.length <= 25) {
+      const todos = tidy(stripWikiMarkup([g[0], ...subs].map((s) => s.body).join('\n')), dropEvo);
+      t = splitSentences(todos).filter((f) => region.test(f)).join(' ');
+    }
+    return t.length > 25 ? limitar(t, 1100) : null;
+  };
+
+  const gTrivia = grupo(/^Trivia$/i);
+  let itens: string[] = [];
+  if (gTrivia) {
+    itens = stripWikiMarkup(gTrivia.map((s) => s.body).join('\n'))
+      .split('•')
+      .map((s) => tidy(s, false))
+      .filter((s) => s.length > 15 && (!region || region.test(s)))
+      .slice(0, 8)
+      .map((s) => limitar(s, 350));
+  }
+
+  const bio = prosa(grupo(/^Biology$/i), true, true);
+  const origem = prosa(grupo(/^Origin$/i), true, true);
+  const nomeOrigem = prosa(grupo(/^Name origin$/i), false, false);
+
+  const [biology, origin, nameOrigin, trivia] = await Promise.all([
+    bio ? translateToPt(bio) : Promise.resolve(null),
+    origem ? translateToPt(origem) : Promise.resolve(null),
+    nomeOrigem ? translateToPt(nomeOrigem) : Promise.resolve(null),
+    itens.length ? Promise.all(itens.map(translateToPt)).then((a) => a.join('\n')) : Promise.resolve(null),
+  ]);
+  return { articleUrl, biology, origin, nameOrigin, trivia };
 }
 
 async function fetchBulbapediaInfo(englishName: string): Promise<BulbapediaSections> {
-  const pageTitle = `${englishName.replace(/\s+/g, '_')}_(Pokémon)`;
-  const articleUrl = `https://bulbapedia.bulbagarden.net/wiki/${encodeURIComponent(pageTitle)}`;
-
-  try {
-    const apiUrl = `https://bulbapedia.bulbagarden.net/w/api.php?action=parse&format=json&page=${encodeURIComponent(
-      pageTitle
-    )}&prop=wikitext&redirects=1`;
-
-    const res = await fetch(apiUrl, {
-      headers: {
-        'User-Agent': 'BigodedexCobblemon/1.0 (https://github.com/cobblemon)',
-      },
-      next: { revalidate: 604800 },
-    });
-
-    if (!res.ok) return { articleUrl, biology: null, origin: null, trivia: null };
-    const json = (await res.json()) as { parse?: { wikitext?: { '*'?: string } } };
-    const wikitext = json.parse?.wikitext?.['*'];
-    if (!wikitext) return { articleUrl, biology: null, origin: null, trivia: null };
-
-    const rawBio = extractWikiSection(wikitext, ['Biology']);
-    const rawOrigin = extractWikiSection(wikitext, ['Origin', 'Name origin']);
-    const rawTrivia = extractWikiSection(wikitext, ['Trivia']);
-
-    const [biology, origin, trivia] = await Promise.all([
-      rawBio ? translateToPt(rawBio) : Promise.resolve(null),
-      rawOrigin ? translateToPt(rawOrigin) : Promise.resolve(null),
-      rawTrivia ? translateToPt(rawTrivia) : Promise.resolve(null),
-    ]);
-
-    return { articleUrl, biology, origin, trivia };
-  } catch {
-    return { articleUrl, biology: null, origin: null, trivia: null };
-  }
+  const { articleUrl, sections } = await fetchWikiSections(englishName);
+  if (!sections) return { articleUrl, biology: null, origin: null, nameOrigin: null, trivia: null };
+  return buildBulbapedia(sections, null, articleUrl);
 }
 
 interface PokeApiTypeRelations {
@@ -752,48 +838,6 @@ async function buildRegionalForm(poke: any, bulbapedia: BulbapediaSections): Pro
   };
 }
 
-interface WikiSection {
-  level: number;
-  title: string;
-  body: string;
-}
-
-function parseWikiSections(wikitext: string): WikiSection[] {
-  const re = /^(={2,6})\s*([^=\n]+?)\s*\1\s*$/gm;
-  const heads: { level: number; title: string; start: number; end: number }[] = [];
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(wikitext))) {
-    heads.push({ level: m[1].length, title: m[2].trim(), start: m.index, end: m.index + m[0].length });
-  }
-  return heads.map((h, i) => ({
-    level: h.level,
-    title: h.title,
-    body: wikitext.slice(h.end, heads[i + 1] ? heads[i + 1].start : wikitext.length),
-  }));
-}
-
-/** Texto da Bulbapedia específico de uma forma regional: subseção com o nome da forma ou, se não houver, só as frases que citam a região. */
-function extractFormSection(sections: WikiSection[], parent: string, region: RegExp): string | null {
-  const idx = sections.findIndex((s) => s.level === 2 && s.title.toLowerCase() === parent);
-  if (idx < 0) return null;
-  const group: WikiSection[] = [sections[idx]];
-  for (let i = idx + 1; i < sections.length && sections[i].level > 2; i++) group.push(sections[i]);
-
-  const cap = (t: string) => (t.length > 950 ? t.slice(0, 950) + '...' : t);
-  const sub = stripWikiMarkup(
-    group.slice(1).filter((s) => region.test(s.title)).map((s) => s.body).join('\n')
-  );
-  if (sub.length > 25) return cap(sub);
-
-  const all = stripWikiMarkup(group.map((s) => s.body).join('\n'));
-  const frases = all
-    .split(/(?<=[.!?])\s+|•\s*/)
-    .map((f) => f.trim())
-    .filter((f) => f && region.test(f));
-  const texto = frases.join(' ');
-  return texto.length > 25 ? cap(texto) : null;
-}
-
 async function fetchRegionalForms(
   varieties: { is_default: boolean; pokemon: { name: string; url: string } }[] | undefined,
   englishName: string,
@@ -803,47 +847,23 @@ async function fetchRegionalForms(
     (v) => !v.is_default && /-(alola|galar|hisui|paldea)/.test(v.pokemon.name)
   );
   if (regionais.length === 0) return [];
-
-  let sections: WikiSection[] | null = null;
-  try {
-    const pageTitle = `${englishName.replace(/\s+/g, '_')}_(Pokémon)`;
-    const res = await fetch(
-      `https://bulbapedia.bulbagarden.net/w/api.php?action=parse&format=json&page=${encodeURIComponent(
-        pageTitle
-      )}&prop=wikitext&redirects=1`,
-      {
-        headers: { 'User-Agent': 'BigodedexCobblemon/1.0 (https://github.com/cobblemon)' },
-        next: { revalidate: 604800 },
-      }
-    );
-    if (res.ok) {
-      const json = (await res.json()) as { parse?: { wikitext?: { '*'?: string } } };
-      const wt = json.parse?.wikitext?.['*'];
-      if (wt) sections = parseWikiSections(wt);
-    }
-  } catch {
-    sections = null;
-  }
+  const { articleUrl, sections } = await fetchWikiSections(englishName);
 
   const forms = await Promise.all(
     regionais.map(async (v) => {
       try {
         const res = await fetch(v.pokemon.url, { next: { revalidate: 86400 } });
         if (!res.ok) return null;
-        const region = new RegExp(v.pokemon.name.match(/-(alola|galar|hisui|paldea)/)![1], 'i');
         let bulbapedia = base;
         if (sections) {
-          const [biology, origin, trivia] = await Promise.all(
-            ['biology', 'origin', 'trivia'].map(async (p) => {
-              const raw = extractFormSection(sections!, p, region);
-              return raw ? translateToPt(raw) : null;
-            })
-          );
+          const region = new RegExp(v.pokemon.name.match(/-(alola|galar|hisui|paldea)/)![1], 'i');
+          const f = await buildBulbapedia(sections, region, articleUrl);
           bulbapedia = {
-            articleUrl: base.articleUrl,
-            biology: biology ?? base.biology,
-            origin: origin ?? base.origin,
-            trivia: trivia ?? base.trivia,
+            articleUrl,
+            biology: f.biology ?? base.biology,
+            origin: f.origin ?? base.origin,
+            nameOrigin: f.nameOrigin ?? base.nameOrigin,
+            trivia: f.trivia ?? base.trivia,
           };
         }
         return await buildRegionalForm(await res.json(), bulbapedia);

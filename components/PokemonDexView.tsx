@@ -37,7 +37,7 @@ type ViewFields = Pick<
 interface RegionalOption {
   fullLabel: string;
   biology?: string;
-  cleanOrigin: string;
+  origin?: string;
   form?: FullDexData['regionalForms'][number];
   id: string;
   label: string;
@@ -47,34 +47,6 @@ interface RegionalOption {
   description?: string;
   nameOrigin?: string;
   trivia?: string;
-}
-
-function extractNameOrigin(originText: string | null | undefined): {
-  cleanOrigin: string;
-  nameOrigin: string;
-} {
-  const full = (originText ?? '').trim();
-  if (!full) {
-    return {
-      cleanOrigin: '',
-      nameOrigin: 'Origem do nome não detalhada na fonte atual.',
-    };
-  }
-
-  const markerMatch = full.match(/(origem do nome|name origin|etymology)[:\-–]\s*(.+)$/i);
-  if (markerMatch && markerMatch[2]) {
-    const extracted = markerMatch[2].trim();
-    const withoutMarker = full.slice(0, markerMatch.index).trim();
-    return {
-      cleanOrigin: withoutMarker || full,
-      nameOrigin: extracted,
-    };
-  }
-
-  return {
-    cleanOrigin: full,
-    nameOrigin: 'Consulte a origem e o conceito da espécie descritos acima.',
-  };
 }
 
 export function PokemonDexView({
@@ -88,11 +60,6 @@ export function PokemonDexView({
   registeredSlot: ReactNode;
   capturedSlot: ReactNode;
 }) {
-  const { cleanOrigin, nameOrigin } = useMemo(
-    () => extractNameOrigin(dexData.bulbapedia.origin),
-    [dexData.bulbapedia.origin]
-  );
-
   const regionalOptions = useMemo<RegionalOption[]>(() => {
     const baseNormal = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${dexData.id}.png`;
     const baseShiny = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/shiny/${dexData.id}.png`;
@@ -103,19 +70,18 @@ export function PokemonDexView({
         label: 'Forma Padrão',
         fullLabel: 'Forma Padrão',
         biology: dexData.bulbapedia.biology ?? undefined,
-        cleanOrigin,
+        origin: dexData.bulbapedia.origin ?? undefined,
         spriteNormal: baseNormal,
         spriteShiny: baseShiny,
         types: dexData.types,
         description: dexData.mainDescription,
-        nameOrigin,
+        nameOrigin: dexData.bulbapedia.nameOrigin ?? undefined,
         trivia: dexData.bulbapedia.trivia ?? undefined,
       },
     ];
 
     const varias = dexData.regionalForms.length > 1;
     for (const f of dexData.regionalForms) {
-      const o = extractNameOrigin(f.bulbapedia.origin);
       const sufixo = f.name.startsWith(`${dexData.name}-`)
         ? f.name.slice(dexData.name.length + 1).split('-').map((p) => p[0].toUpperCase() + p.slice(1)).join(' ')
         : f.label;
@@ -124,19 +90,19 @@ export function PokemonDexView({
         label: varias ? `Forma Regional (${sufixo})` : 'Forma Regional',
         fullLabel: f.label,
         biology: f.bulbapedia.biology ?? undefined,
-        cleanOrigin: o.cleanOrigin,
+        origin: f.bulbapedia.origin ?? undefined,
         spriteNormal: f.spriteNormal,
         spriteShiny: f.spriteShiny,
         types: f.types,
         description: dexData.mainDescription,
-        nameOrigin: o.nameOrigin,
+        nameOrigin: f.bulbapedia.nameOrigin ?? undefined,
         trivia: f.bulbapedia.trivia ?? undefined,
         form: f,
       });
     }
 
     return options;
-  }, [dexData, nameOrigin, cleanOrigin]);
+  }, [dexData]);
 
   const [selectedId, setSelectedId] = useState<string>('default');
   const current =
@@ -149,16 +115,6 @@ export function PokemonDexView({
     : 'Scarlet & Violet';
 
   const hasRegionalForms = regionalOptions.length > 1;
-
-  const generalDescription = useMemo(() => {
-    const parts = [
-      current.description?.trim(),
-      current.biology?.trim(),
-      current.cleanOrigin,
-    ].filter((part): part is string => Boolean(part));
-
-    return parts.join(' ');
-  }, [current.description, current.biology, current.cleanOrigin]);
 
   return (
     <>
@@ -272,7 +228,7 @@ export function PokemonDexView({
       <div className="bg-[#0D2232] border-2 border-[#2C5A70] p-4 sm:p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-pixel text-[10px] text-[#F2C94C] uppercase">
-            DESCRIÇÃO GERAL
+            DESCRIÇÃO DA POKÉDEX
           </span>
           <a
             href={dexData.bulbapedia.articleUrl}
@@ -284,17 +240,33 @@ export function PokemonDexView({
           </a>
         </div>
 
-        {generalDescription && (
-          <p className="text-sm text-[#E6F4F8] leading-relaxed">{generalDescription}</p>
+        {current.description && (
+          <p className="text-sm text-[#E6F4F8] leading-relaxed">{current.description}</p>
+        )}
+
+        {current.biology && (
+        <div className="border-t border-[#1F4458] pt-3.5 space-y-1.5">
+          <div className="font-pixel text-[10px] text-[#F2C94C] uppercase">
+            BIOLOGIA
+          </div>
+          <p className="text-xs sm:text-sm text-[#C9E0E8] leading-relaxed">{current.biology}</p>
+        </div>
+        )}
+
+        {current.origin && (
+        <div className="border-t border-[#1F4458] pt-3.5 space-y-1.5">
+          <div className="font-pixel text-[10px] text-[#F2C94C] uppercase">
+            ORIGEM
+          </div>
+          <p className="text-xs sm:text-sm text-[#C9E0E8] leading-relaxed">{current.origin}</p>
+        </div>
         )}
 
         <div className="border-t border-[#1F4458] pt-3.5 space-y-1.5">
           <div className="font-pixel text-[10px] text-[#F2C94C] uppercase">
             ORIGEM DO NOME
           </div>
-          <p className="text-xs sm:text-sm text-[#C9E0E8] leading-relaxed">
-            {current.nameOrigin}
-          </p>
+          <p className="text-xs sm:text-sm text-[#C9E0E8] leading-relaxed">{current.nameOrigin ?? 'Origem do nome não detalhada na fonte atual.'}</p>
         </div>
 
         {current.trivia && (
@@ -302,9 +274,11 @@ export function PokemonDexView({
             <div className="font-pixel text-[10px] text-[#F2C94C] uppercase">
               CURIOSIDADES
             </div>
-            <p className="text-xs sm:text-sm text-[#C9E0E8] leading-relaxed">
-              {current.trivia}
-            </p>
+            <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm text-[#C9E0E8] leading-relaxed">
+              {current.trivia.split('\n').map((item, i) => (
+                <li key={i}>{item}</li>
+              ))}
+            </ul>
           </div>
         )}
       </div>
