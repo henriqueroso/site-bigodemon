@@ -6,6 +6,7 @@ import { PlayerAvatar } from '@/components/PlayerAvatar';
 import { PlayerServerStatusBadge } from '@/components/PlayerServerStatusBadge';
 import { SkinModel3D } from '@/components/SkinModel3D';
 import { SiteShell } from '@/components/SiteShell';
+import { PlayerPokedexCard } from '@/components/PlayerPokedexCard';
 import {
   CATEGORIES,
   getDuplas,
@@ -174,13 +175,20 @@ export default async function PlayerProfilePage({
             </div>
           </div>
 
-          {/* CENTRO: palco compacto */}
-          <div className="px-panel self-start w-full sm:w-[310px] relative overflow-hidden flex flex-col items-center justify-end px-4 pt-6 pb-4">
-            <div className="absolute inset-x-0 bottom-0 h-[34%] bg-[#163A2A] border-t-2 border-[#2F5E3A]" />
-            <div className="relative w-full flex justify-center">
-              <SkinModel3D username={me.username} skinUrl={me.skinUrl} />
+          {/* CENTRO: palco compacto + pokédex do jogador */}
+          <div className="flex-[0_1_310px] w-full sm:w-[310px] flex flex-col gap-6">
+            <div className="px-panel w-full relative overflow-hidden flex flex-col items-center justify-end px-4 pt-6 pb-4">
+              <div className="absolute inset-x-0 bottom-0 h-[34%] bg-[#163A2A] border-t-2 border-[#2F5E3A]" />
+              <div className="relative w-full flex justify-center">
+                <SkinModel3D username={me.username} skinUrl={me.skinUrl} />
+              </div>
+              <div className="relative w-[200px] max-w-full h-6 mt-2 rounded-[50%] bg-[#2F5E3A] shadow-[inset_0_-4px_0_#234A2C,0_0_0_2px_#5DBE62]" />
             </div>
-            <div className="relative w-[200px] max-w-full h-6 mt-2 rounded-[50%] bg-[#2F5E3A] shadow-[inset_0_-4px_0_#234A2C,0_0_0_2px_#5DBE62]" />
+
+            <PlayerPokedexCard
+              playerUuid={me.minecraft_uuid}
+              fallbackSpeciesCount={especies}
+            />
           </div>
 
           {/* DIREITA */}
